@@ -1,0 +1,18 @@
+/* Dev switcher: not part of the design. */
+.dev-switcher {
+  max-width: 82rem;
+  margin: 6rem auto 0;
+  padding: 1rem var(--gutter) 2rem;
+  border-top: 1px dashed var(--rule);
+  font:
+    0.875rem/1.8 ui-monospace,
+    monospace;
+  color: var(--ink-2);
+}
+.dev-switcher a {
+  margin-right: 0.75rem;
+}
+.dev-switcher a[aria-current] {
+  color: var(--ink);
+  font-weight: 700;
+}

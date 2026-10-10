@@ -1,5 +1,4 @@
-/* Shared by both directions: reset, accessibility basics, theme switch. Tokens and composition live in
-   page.css (direction A) and instrument.css (direction B). */
+/* Reset, accessibility basics, theme switch. Tokens and composition: app.css. */
 
 :root {
   color-scheme: light dark;
@@ -112,7 +111,7 @@ kbd {
   border-radius: 0.25em;
 }
 
-/* Input level while listening: the real app sets --level (0–1) from an AnalyserNode. The prototype fakes it. */
+/* Input level while listening: --level (0–1) comes from an AnalyserNode (W3). Until then a stand-in movement. */
 @keyframes fake-level {
   0%,
   100% {
@@ -150,23 +149,4 @@ kbd {
     animation: none !important;
     transition: none !important;
   }
-}
-
-/* Prototype controls: not part of the design. */
-.proto {
-  margin-top: 6rem;
-  padding: 1rem clamp(1rem, 4vw, 3rem) 2rem;
-  border-top: 1px dashed var(--rule);
-  font:
-    0.875rem/1.6 ui-monospace,
-    monospace;
-  color: var(--ink-2);
-}
-.proto a[aria-current] {
-  color: var(--ink);
-  font-weight: 700;
-}
-.proto button {
-  font: inherit;
-  padding: 0.1rem 0.4rem;
 }

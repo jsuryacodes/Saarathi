@@ -12,14 +12,14 @@ Full brief: `docs/BUILD_PLAN.md`. Contract: `docs/PROTOCOL.md`. Website design: 
 - `apps/test-console` — Vite page on `localhost:5174` that drives the extension.
 - `packages/voice-client` — `@saarathi/voice-client`: mic + Silero VAD + the backend/extension turn loop + spoken replies (`docs/VOICE.md`). Framework-free, so `apps/web` can use it.
 - `apps/voice` — accessible voice page on `localhost:5176` built on voice-client.
-- `apps/web` — `@saarathi/web`, the voice website (React + Vite + TypeScript, port 5173; built milestone by milestone, `web/<nn>-<slug>` PRs). Design spec and every screen state: `apps/web/DESIGN.md`. W1 holds only a static design prototype (`prototype/`).
+- `apps/web` — `@saarathi/web`, the voice website (React + Vite + TypeScript, port 5173; built milestone by milestone, `web/<nn>-<slug>` PRs). Design spec and every screen state: `apps/web/DESIGN.md`. States: `src/state/machine.ts` (typed reducer); dev-only state switcher `?state=…`.
 - `backend/` — Python FastAPI: Bhashini (ASR/MT/TTS/OCR) + NVIDIA Nemotron, holds all API keys. Reference: `backend/BACKEND.md` (update its changelog with every backend change). Commands, from `backend/` with its `.venv`: `python -m pytest`, `uvicorn app.main:app --reload --port 8000`. Commands it emits must match `packages/protocol` exactly (strict intents: no unknown keys, no nulls). Keys only in `backend/.env`.
 
 ## Commands
 
 `pnpm install` · `pnpm test` · `pnpm typecheck` · `pnpm lint` · `pnpm build` · `pnpm format` · `pnpm smoke` (optional live check; see README)
 
-Website: `pnpm --filter @saarathi/web proto` (design prototype on http://localhost:5173) · `pnpm --filter @saarathi/web proto:shots` (screenshots of every state at 1440/1024/390 px, light/dark, 200% zoom, plus axe; uses the installed Chrome)
+Website: `pnpm --filter @saarathi/web dev` (http://localhost:5173) · `pnpm --filter @saarathi/web shots` (screenshots of every state at 1440/1024/390 px, light/dark, 200%/400% zoom, plus axe; uses the installed Chrome)
 
 All four of typecheck, lint, test, build must pass before every PR.
 
