@@ -1,0 +1,22 @@
+# Amazon test fixtures
+
+Parser tests run against saved Amazon.in pages in `apps/extension/src/adapters/amazon/__fixtures__/`. Tests load them with `loadFixture(name)` in a happy-dom environment that never fetches scripts, styles or frames (see `vitest.config.ts`).
+
+| Fixture                            | Source                                                        | Used for                              |
+| ---------------------------------- | ------------------------------------------------------------- | ------------------------------------- |
+| `search-smartphone-under-50k.html` | real, `curl` of `/s?k=smartphone&rh=p_36:-5000000` (Oct 2026) | card parsing, sponsored, price filter |
+| `search-iphone-15.html`            | real, `/s?k=iphone+15`                                        | brand shown on its own line, no price |
+| `search-no-results.html`           | real, nonsense query                                          | no-results detection                  |
+| `captcha.html`                     | real, `/errors/validateCaptcha` ("Continue shopping" check)   | CAPTCHA detection                     |
+| `signin.html`                      | real, `/ap/signin` (redirects to `/ax/claim`)                 | sign-in detection                     |
+
+All were fetched logged-out with a desktop Chrome User-Agent, then trimmed with `scripts/trim-fixture.mjs`.
+
+## Adding or refreshing a fixture
+
+Amazon changes its markup. When a parser breaks on a live page:
+
+1. Get the page HTML: `curl -sL --compressed -A "<desktop Chrome UA>" -H 'Accept-Language: en-IN' '<url>' -o raw.html`, or (from PR #8) the popup's **Save page snapshot** button on the live tab.
+2. Trim it: `node apps/extension/scripts/trim-fixture.mjs raw.html apps/extension/src/adapters/amazon/__fixtures__/<name>.html`
+3. **Scrub personal data by hand** if the page came from a signed-in browser: search the file for your name ("Hello, …"), delivery address / PIN code, email, phone, order or cart details. The trim script only redacts session tokens.
+4. Fix `selectors.ts` (add a fallback rather than replacing the old selector), and add or update a test.
