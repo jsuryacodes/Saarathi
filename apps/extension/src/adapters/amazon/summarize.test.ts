@@ -1,7 +1,7 @@
 import type { Item } from '@saarathi/protocol';
 import { describe, expect, it } from 'vitest';
 import { toPrice } from './price';
-import { describeSearch, productSummary, searchSummary, spokenTitle } from './summarize';
+import { cartSummary, describeSearch, productSummary, searchSummary, spokenTitle } from './summarize';
 
 describe('spokenTitle', () => {
   it.each([
@@ -108,6 +108,28 @@ describe('productSummary', () => {
   it('says when it cannot be bought', () => {
     expect(productSummary({ ...details, price: null, inStock: false, rating: undefined, bullets: [] })).toBe(
       "The Samsung Galaxy M07 Mobile, 4 GB, 64 GB isn't available to buy right now.",
+    );
+  });
+});
+
+describe('cartSummary', () => {
+  it('reads the cart in a sentence or two', () => {
+    expect(cartSummary({ items: [] })).toBe('Your Amazon cart is empty.');
+    expect(
+      cartSummary({
+        cartCount: 3,
+        subtotal: '₹35,997',
+        items: [
+          {
+            title: 'Samsung Galaxy M07 Mobile (Black, 4GB RAM, 64GB Storage) | MediaTek',
+            quantity: 2,
+            price: toPrice(11999),
+          },
+          { title: 'boAt Rockerz 113', price: toPrice(699) },
+        ],
+      }),
+    ).toBe(
+      'Your cart has 3 items, coming to ₹35,997. It has the Samsung Galaxy M07 Mobile, 4 GB, 64 GB, quantity 2, and 1 more.',
     );
   });
 });

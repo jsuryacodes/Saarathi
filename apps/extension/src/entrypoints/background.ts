@@ -11,6 +11,8 @@ import { setBadge } from '../core/indicator';
 import { log, persistLogs } from '../core/logger';
 import { getAgentTabId, initAgentTab, isAgentTabOpen, sendToTab } from '../core/tabs';
 import { createTaskRunner, type IntentHandlers } from '../core/taskRunner';
+import { addToCart } from '../intents/addToCart';
+import { getCart } from '../intents/getCart';
 import { getProductDetails } from '../intents/getProductDetails';
 import { searchProduct } from '../intents/searchProduct';
 import { createBridgeTransport } from '../transport/bridgeTransport';
@@ -19,6 +21,8 @@ import type { Client, Transport } from '../transport/Transport';
 const handlers: IntentHandlers = {
   search_product: searchProduct,
   get_product_details: getProductDetails,
+  add_to_cart: addToCart,
+  get_cart: getCart,
 };
 
 export default defineBackground(() => {
