@@ -3,7 +3,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { TaskError } from './events';
-import { assertSafeUrl, blockedReason, guardClick, isBlockedUrl } from './safety';
+import { assertSafeUrl, blockedReason, guardClick, isBlockedUrl, setQuantity } from './safety';
 
 const el = (html: string, selector = '#target') => {
   document.body.innerHTML = html;
@@ -67,6 +67,31 @@ describe('click blocklist', () => {
     const click = vi.spyOn(target as HTMLElement, 'click');
     guardClick(target);
     expect(click).toHaveBeenCalledOnce();
+  });
+});
+
+describe('setQuantity', () => {
+  it.each([
+    ['a password field', '<input id="target" type="password" name="quantity">'],
+    [
+      'the hidden quantity input of the Buy Now form',
+      '<form id="buyNow"><input id="target" type="hidden" name="quantity" value="1"></form>',
+    ],
+    ['a non-quantity dropdown', '<select id="target" name="address"><option>2</option></select>'],
+  ])('refuses %s', (_name, html) => {
+    expect(() => setQuantity(el(html), 2)).toThrow(/only ever change the quantity/);
+  });
+
+  it('sets a quantity dropdown and fires change', () => {
+    const select = el(
+      '<select id="target" name="quantity"><option>1</option><option>2</option></select>',
+    ) as HTMLSelectElement;
+    const changed = vi.fn();
+    select.addEventListener('change', changed);
+    setQuantity(select, 2);
+    expect(select.value).toBe('2');
+    expect(changed).toHaveBeenCalledOnce();
+    expect(() => setQuantity(select, 5)).toThrow(/couldn't set the quantity to 5/);
   });
 });
 

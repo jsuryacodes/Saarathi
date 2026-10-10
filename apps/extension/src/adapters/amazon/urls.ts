@@ -31,3 +31,4 @@ export function searchUrl({ query, minPrice, maxPrice, sort }: SearchParams, pag
 }
 
 export const productUrl = (asin: string) => `${AMAZON_ORIGIN}/dp/${asin}`;
+export const CART_URL = `${AMAZON_ORIGIN}/gp/cart/view.html`;

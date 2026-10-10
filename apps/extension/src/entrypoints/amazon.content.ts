@@ -1,12 +1,29 @@
 import { browser } from 'wxt/browser';
 import { defineContentScript } from 'wxt/utils/define-content-script';
+import {
+  addedConfirmationShown,
+  cartCount,
+  cartSubtotal,
+  clickAddToCart,
+  dismissAddOns,
+  maxQuantity,
+  parseCart,
+} from '../adapters/amazon/cart';
 import { detectPage } from '../adapters/amazon/detect';
 import { parseProduct } from '../adapters/amazon/parseProduct';
 import { parseSearch } from '../adapters/amazon/parseSearch';
-import { AMAZON_MATCHES, productUrl } from '../adapters/amazon/urls';
+import { AMAZON_MATCHES, CART_URL, productUrl } from '../adapters/amazon/urls';
 import { TaskError } from '../core/events';
 import { showBanner } from '../core/indicator';
-import type { ContentError, ContentRequest, ProductPage, Pong, SearchPage } from '../core/messages';
+import type {
+  CartPage,
+  CartState,
+  ContentError,
+  ContentRequest,
+  ProductPage,
+  Pong,
+  SearchPage,
+} from '../core/messages';
 import { isBlockedUrl } from '../core/safety';
 import { waitFor } from '../core/wait';
 
@@ -20,6 +37,11 @@ function readProduct(doc: Document, href: string, asin: string): ProductPage {
   const kind = detectPage(doc, href);
   const details = kind === 'product' ? parseProduct(doc, asin) : undefined;
   return { kind, href, ...(details && { details }) };
+}
+
+function readCart(doc: Document, href: string): CartPage {
+  const kind = detectPage(doc, href);
+  return { kind, href, ...(kind === 'cart' && { cart: parseCart(doc) }) };
 }
 
 /** Same-origin fetch (cookies included) parsed with DOMParser: reads a page without navigating the tab. */
@@ -44,6 +66,11 @@ async function fetchProduct(asin: string, timeoutMs: number): Promise<ProductPag
   const url = productUrl(asin);
   const r = await fetchDoc(url, timeoutMs);
   return r.doc ? readProduct(r.doc, r.href, asin) : { kind: r.kind, href: url };
+}
+
+async function fetchCart(timeoutMs: number): Promise<CartPage> {
+  const r = await fetchDoc(CART_URL, timeoutMs);
+  return r.doc ? readCart(r.doc, r.href) : { kind: r.kind, href: CART_URL };
 }
 
 /** Wait until the live page is recognisable; on timeout the reader reports 'unknown'. */
@@ -78,6 +105,23 @@ export default defineContentScript({
           return readProduct(document, location.href, req.asin);
         case 'fetchProducts':
           return Promise.all(req.asins.map((asin) => fetchProduct(asin, req.timeoutMs)));
+        case 'cartState':
+          return {
+            count: cartCount(document),
+            added: addedConfirmationShown(document),
+            subtotal: cartSubtotal(document),
+            maxQuantity: maxQuantity(document),
+          } satisfies CartState;
+        case 'clickAddToCart':
+          clickAddToCart(document, location.href, req.asin, req.quantity);
+          return {};
+        case 'dismissAddOns':
+          return { dismissed: dismissAddOns(document) };
+        case 'readCart':
+          await settled(req.timeoutMs);
+          return readCart(document, location.href);
+        case 'fetchCart':
+          return fetchCart(req.timeoutMs);
       }
     }
 

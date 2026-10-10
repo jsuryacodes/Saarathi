@@ -1,4 +1,4 @@
-import type { ErrorCode, ProductDetails } from '@saarathi/protocol';
+import type { CartContents, ErrorCode, ProductDetails } from '@saarathi/protocol';
 import type { PageKind } from '../adapters/amazon/detect';
 import type { RawItem } from '../adapters/amazon/parseSearch';
 
@@ -13,7 +13,16 @@ export type ContentRequest =
   | { cmd: 'fetchSearchPages'; urls: string[]; timeoutMs: number }
   | { cmd: 'readProduct'; asin: string; timeoutMs: number }
   /** Product pages by same-origin fetch, in parallel. One ProductPage per ASIN. */
-  | { cmd: 'fetchProducts'; asins: string[]; timeoutMs: number };
+  | { cmd: 'fetchProducts'; asins: string[]; timeoutMs: number }
+  /** Read-only: cart badge count and whether an "Added to cart" confirmation is showing. */
+  | { cmd: 'cartState' }
+  /** The one write action: set quantity and click Add to Cart (via guardClick). */
+  | { cmd: 'clickAddToCart'; asin: string; quantity: number }
+  /** Click "No thanks" on a protection-plan / add-on offer if one is showing. */
+  | { cmd: 'dismissAddOns' }
+  | { cmd: 'readCart'; timeoutMs: number }
+  /** The cart page by same-origin fetch. */
+  | { cmd: 'fetchCart'; timeoutMs: number };
 
 export interface Pong {
   /** New for every page load, so we can tell the new page from the one being navigated away from. */
@@ -38,4 +47,19 @@ export interface ProductPage {
   href: string;
   /** Set when kind is 'product'. */
   details?: ProductDetails;
+}
+
+export interface CartState {
+  count?: number;
+  added: boolean;
+  subtotal?: string;
+  /** Largest quantity the buy-box dropdown allows; undefined when the offer has no dropdown. */
+  maxQuantity?: number;
+}
+
+export interface CartPage {
+  kind: PageKind;
+  href: string;
+  /** Set when kind is 'cart'. */
+  cart?: CartContents;
 }

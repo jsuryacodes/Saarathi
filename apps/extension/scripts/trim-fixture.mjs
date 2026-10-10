@@ -1,4 +1,4 @@
-// Shrinks a saved Amazon page into a test fixture: drops scripts/styles/frames, redacts session tokens,
+// Shrinks a saved Amazon page into a test fixture: drops scripts/styles/frames, redacts session tokens and ids,
 // strips bulky attributes the parsers never read. Usage: node scripts/trim-fixture.mjs <in.html> <out.html>
 import { readFileSync, writeFileSync } from 'node:fs';
 
@@ -20,6 +20,7 @@ s = s
     '',
   )
   .replace(/(\shref="[^"?]*)\?[^"]*"/g, '$1"')
+  .replace(/\b\d{3}-\d{7}-\d{7}\b/g, '000-0000000-0000000') // session / order ids
   .replace(/\n\s*\n+/g, '\n');
 writeFileSync(dst, s);
 console.log(`${dst}: ${s.length} bytes`);

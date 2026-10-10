@@ -66,3 +66,16 @@ export function isBlockedUrl(url: string): boolean {
 export function assertSafeUrl(url: string): void {
   if (isBlockedUrl(url)) throw new TaskError('BLOCKED_ACTION', BLOCKED_MESSAGE);
 }
+
+/**
+ * The only form field Saarathi ever sets: a quantity dropdown. Anything else (passwords, OTPs,
+ * card numbers, UPI ids, addresses…) is refused.
+ */
+export function setQuantity(select: Element, quantity: number): void {
+  if (!(select instanceof HTMLSelectElement) || !/quantity/i.test(`${select.name} ${select.id}`))
+    throw new TaskError('BLOCKED_ACTION', 'I only ever change the quantity, nothing else.');
+  const option = [...select.options].find((o) => o.value === String(quantity));
+  if (!option) throw new TaskError('CART_FAILED', `I couldn't set the quantity to ${quantity}.`);
+  select.value = option.value;
+  select.dispatchEvent(new Event('change', { bubbles: true }));
+}

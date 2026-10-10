@@ -1,4 +1,4 @@
-import type { Item, ProductDetails, SearchProductIntent } from '@saarathi/protocol';
+import type { CartContents, Item, ProductDetails, SearchProductIntent } from '@saarathi/protocol';
 import { formatInr } from './price';
 import { reviewsText } from './rank';
 import { specs, titleHead } from './relevance';
@@ -74,4 +74,15 @@ export function productSummary(d: ProductDetails): string {
       ? ''
       : ` It's rated ${d.rating}${d.reviewCount ? ` from ${reviewsText(d.reviewCount)}` : ''}.`;
   return `${first}${rating}${d.bullets.length ? ' Want me to read the key features?' : ''}`;
+}
+
+/** "Your cart has 2 items, coming to ₹23,998. It has the Samsung Galaxy M07 Mobile, 4 GB, 64 GB, quantity 2." */
+export function cartSummary(cart: CartContents): string {
+  const [first, ...rest] = cart.items;
+  if (!first) return 'Your Amazon cart is empty.';
+  const count = cart.cartCount ?? cart.items.reduce((n, i) => n + (i.quantity ?? 1), 0);
+  const total = cart.subtotal ? `, coming to ${cart.subtotal}` : '';
+  const qty = first.quantity && first.quantity > 1 ? `, quantity ${first.quantity}` : '';
+  const more = rest.length ? `, and ${rest.length} more` : '';
+  return `Your cart has ${count} ${count === 1 ? 'item' : 'items'}${total}. It has the ${spokenTitle(first.title)}${qty}${more}.`;
 }
