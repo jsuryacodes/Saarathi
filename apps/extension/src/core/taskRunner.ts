@@ -50,6 +50,7 @@ type Emit = (msg: ExtensionMessage) => void;
 
 interface Running {
   taskId: string;
+  intent: IntentName;
   controller: AbortController;
   emit: Emit;
   startedAt: number;
@@ -188,11 +189,24 @@ export function createTaskRunner(handlers: IntentHandlers, onChange: () => void,
       return active?.taskId;
     },
 
+    /** What the popup shows: which task is running and where it is. */
+    get activeTask(): { taskId: string; intent: IntentName; stage?: Stage; startedAt: number } | undefined {
+      return (
+        active && {
+          taskId: active.taskId,
+          intent: active.intent,
+          stage: active.stage,
+          startedAt: active.startedAt,
+        }
+      );
+    },
+
     async start(taskId: string, intent: Intent, emit: Emit, ownerTabId?: number): Promise<void> {
       if (active) fail(active, 'CANCELLED', 'superseded');
       const now = Date.now();
       const task: Running = {
         taskId,
+        intent: intent.name,
         controller: new AbortController(),
         emit,
         startedAt: now,

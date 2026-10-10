@@ -10,7 +10,7 @@ import type { TaskContext } from './taskRunner';
 import { waitFor } from './wait';
 
 // One reusable "agent tab" on Amazon per browser session. Its id survives service-worker restarts.
-const KEY = 'agentTabId';
+export const AGENT_TAB_KEY = 'agentTabId';
 let agentTabId: number | undefined;
 let notify = () => {};
 
@@ -19,7 +19,9 @@ export const isAgentTabOpen = () => agentTabId !== undefined;
 
 function setAgentTab(id: number | undefined) {
   agentTabId = id;
-  void (id === undefined ? browser.storage.session.remove(KEY) : browser.storage.session.set({ [KEY]: id }));
+  void (id === undefined
+    ? browser.storage.session.remove(AGENT_TAB_KEY)
+    : browser.storage.session.set({ [AGENT_TAB_KEY]: id }));
   notify();
 }
 
@@ -27,7 +29,7 @@ function setAgentTab(id: number | undefined) {
 export async function initAgentTab(onChange: () => void): Promise<void> {
   notify = onChange;
   browser.tabs.onRemoved.addListener((id) => id === agentTabId && setAgentTab(undefined));
-  const { [KEY]: saved } = await browser.storage.session.get(KEY);
+  const { [AGENT_TAB_KEY]: saved } = await browser.storage.session.get(AGENT_TAB_KEY);
   if (typeof saved === 'number' && (await browser.tabs.get(saved).catch(() => undefined))) setAgentTab(saved);
 }
 

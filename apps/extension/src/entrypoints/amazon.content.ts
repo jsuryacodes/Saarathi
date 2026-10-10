@@ -23,6 +23,7 @@ import type {
   ProductPage,
   Pong,
   SearchPage,
+  Snapshot,
 } from '../core/messages';
 import { isBlockedUrl } from '../core/safety';
 import { waitFor } from '../core/wait';
@@ -122,6 +123,11 @@ export default defineContentScript({
           return readCart(document, location.href);
         case 'fetchCart':
           return fetchCart(req.timeoutMs);
+        case 'snapshot':
+          return {
+            html: `<!DOCTYPE html>\n${document.documentElement.outerHTML}`,
+            href: location.href,
+          } satisfies Snapshot;
       }
     }
 
