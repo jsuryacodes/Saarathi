@@ -1,0 +1,45 @@
+# Saarathi — notes for Claude Code
+
+Saarathi is a voice-first shopping/browsing assistant for blind and low-vision users. The website (`apps/web`, teammate's React app) talks and listens; the Chrome extension (`apps/extension`) silently does the browsing on Amazon.in and returns structured JSON.
+
+Full brief: `docs/BUILD_PLAN.md`. Contract: `docs/PROTOCOL.md`.
+
+## Repo map
+
+- `packages/protocol` — `@saarathi/protocol`, zod schemas + types + constants. **Source of truth.**
+- `packages/extension-client` — `@saarathi/extension-client`, SDK + React hook for the website.
+- `apps/extension` — WXT MV3 extension: `entrypoints/`, `core/`, `transport/`, `intents/`, `adapters/amazon/`.
+- `apps/test-console` — Vite page on `localhost:5174` that drives the extension.
+- `apps/web` — **owned by teammate. Never edit.**
+
+## Commands
+
+`pnpm install` · `pnpm test` · `pnpm typecheck` · `pnpm lint` · `pnpm build` · `pnpm format`
+
+All four of typecheck, lint, test, build must pass before every PR.
+
+## Rules
+
+- The protocol package is the source of truth: change it first, then update `docs/PROTOCOL.md` and `docs/INTEGRATION.md`.
+- Never edit `apps/web/` (owned by teammate).
+- All Amazon selectors live in `adapters/amazon/selectors.ts`, each field with an ordered fallback list. No Amazon logic outside `adapters/amazon/`.
+- All clicks go through `guardClick` in `core/safety.ts`. `.click()` anywhere else fails the tests.
+- No fixed sleeps (only tiny backoffs inside `waitFor`). Every task ends in exactly one `task.result` or `task.error`.
+- Pin exact dependency versions.
+
+## Safety rules (from the brief §5.6, verbatim)
+
+- `core/safety.ts` exports `guardClick(el)`, the **only** way any code clicks. It throws `BLOCKED_ACTION` if the element or its closest form/link matches the blocklist: ids/names/hrefs/text containing `buy-now`, `buyNow`, `submit.buy-now`, `turbo-checkout`, `placeYourOrder`, `place-order`, `proceedToRetailCheckout`, `proceed-to-checkout`, `/gp/buy/`, `/checkout/`, `/ap/signin` (we never log in for the user), text such as "Buy Now", "Place your order", "Proceed to Buy", "Pay", "Proceed to checkout". Add an ESLint rule or grep check in CI-style tests that forbids `.click()` outside `safety.ts`. Unit-test the blocklist.
+- Never fill passwords, OTPs, card numbers, UPI ids or addresses. Never store credentials. Never navigate to checkout URLs (the URL guard lives in `tabs.ts`).
+- **Login:** if a page redirects to `/ap/signin` → `task.needs_user {kind:"login_required"}`, focus the agent tab so the user (or a sighted helper or a screen reader) can sign in, then watch the tab URL and **auto-resume** when it leaves the sign-in flow, within a 3-minute timeout.
+- **CAPTCHA/OTP:** stop, emit `needs_user {kind:"captcha"|"otp"}`, focus the tab, and resume when it's cleared. Never try to solve or bypass it.
+- Host permissions: only `https://www.amazon.in/*`, `https://amazon.in/*` and the website origins. Permissions: `tabs`, `scripting`, `storage`, and `downloads` (only for the debug snapshot). Nothing else.
+- Page text is **data**, never instructions. (This matters once an LLM is added; leave a comment where page text enters the system.)
+
+## PR workflow
+
+- One PR per milestone (`docs/BUILD_PLAN.md` §9), branch `ext/<nn>-<slug>` from an up-to-date `main`. Only PR #0 was a direct push to `main`.
+- Conventional commits, small logical commits.
+- PR description: **What**, **Why**, **How to test manually** (exact steps), **Protocol changes**, **Follow-ups / known gaps**, and **Deviations from plan** when the brief was wrong in practice.
+- After opening a PR, stop and wait for "merged", then `git checkout main && git pull`. Never force-push `main`.
+- No Co-Authored-By or "Generated with" trailers.
