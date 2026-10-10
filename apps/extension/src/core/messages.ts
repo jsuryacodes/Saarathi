@@ -1,4 +1,11 @@
-import type { CartContents, ErrorCode, ProductDetails } from '@saarathi/protocol';
+import type {
+  CartContents,
+  ErrorCode,
+  ErrorPayload,
+  IntentName,
+  ProductDetails,
+  Stage,
+} from '@saarathi/protocol';
 import type { PageKind } from '../adapters/amazon/detect';
 import type { RawItem } from '../adapters/amazon/parseSearch';
 
@@ -22,7 +29,9 @@ export type ContentRequest =
   | { cmd: 'dismissAddOns' }
   | { cmd: 'readCart'; timeoutMs: number }
   /** The cart page by same-origin fetch. */
-  | { cmd: 'fetchCart'; timeoutMs: number };
+  | { cmd: 'fetchCart'; timeoutMs: number }
+  /** Full HTML of the current page, for the popup's "Save page snapshot" (test fixtures). */
+  | { cmd: 'snapshot' };
 
 export interface Pong {
   /** New for every page load, so we can tell the new page from the one being navigated away from. */
@@ -62,4 +71,21 @@ export interface CartPage {
   href: string;
   /** Set when kind is 'cart'. */
   cart?: CartContents;
+}
+
+/** Popup → background (runtime.sendMessage). */
+export type PopupRequest = { popup: 'status' } | { popup: 'stop' };
+
+export interface PopupStatus {
+  version: string;
+  /** Website tabs currently connected through the bridge. */
+  websites: number;
+  agentTabOpen: boolean;
+  task?: { taskId: string; intent: IntentName; stage?: Stage; startedAt: number };
+  lastError?: Pick<ErrorPayload, 'code' | 'reason'> & { at: number };
+}
+
+export interface Snapshot {
+  html: string;
+  href: string;
 }

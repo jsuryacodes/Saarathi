@@ -150,6 +150,7 @@ When `retryable` is true, offering "Want me to try again?" is reasonable.
 
 ## 7. Debugging
 
+- The extension's toolbar popup shows whether the website is connected, the running task and stage, and the last error. **Stop Saarathi** cancels the running task (your `task.done` rejects with `CANCELLED`). **Copy debug log** copies the last 500 log entries.
 - The test console (http://localhost:5174) shows every event with its raw JSON.
 - Extension logs: `chrome://extensions` → Saarathi → **service worker** → Console. Lines start with `[Saarathi]`.
 - Website-side warnings from the client start with `[Saarathi client]`.

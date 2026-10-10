@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Saarathi</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --fg: #1a1a1a;
+        --bg: #ffffff;
+        --muted: #555555;
+        --stop-bg: #b3261e;
+        --stop-fg: #ffffff;
+        --focus: #1a5fb4;
+        font:
+          15px/1.45 system-ui,
+          sans-serif;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --fg: #f2f2f2;
+          --bg: #1e1e1e;
+          --muted: #bbbbbb;
+          --stop-bg: #e5534b;
+          --stop-fg: #111111;
+          --focus: #8ab4f8;
+        }
+      }
+      body {
+        margin: 0;
+        width: 320px;
+        color: var(--fg);
+        background: var(--bg);
+      }
+      main {
+        padding: 14px 16px 16px;
+      }
+      h1 {
+        font-size: 18px;
+        margin: 0 0 6px;
+      }
+      #summary {
+        font-weight: 600;
+        margin: 0 0 10px;
+      }
+      dl {
+        display: grid;
+        grid-template-columns: max-content 1fr;
+        gap: 4px 10px;
+        margin: 0 0 14px;
+      }
+      dt {
+        font-weight: 600;
+      }
+      dd {
+        margin: 0;
+        overflow-wrap: anywhere;
+      }
+      button {
+        font: inherit;
+        width: 100%;
+        min-height: 40px;
+        margin-top: 8px;
+        border-radius: 8px;
+        border: 2px solid currentColor;
+        background: transparent;
+        color: var(--fg);
+        cursor: pointer;
+      }
+      #stop {
+        min-height: 56px;
+        font-size: 18px;
+        font-weight: 700;
+        background: var(--stop-bg);
+        border-color: var(--stop-bg);
+        color: var(--stop-fg);
+      }
+      button:focus-visible {
+        outline: 3px solid var(--focus);
+        outline-offset: 2px;
+      }
+      #notice:empty {
+        display: none;
+      }
+      .hint {
+        color: var(--muted);
+        font-size: 13px;
+        margin: 10px 0 0;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Saarathi</h1>
+      <p id="summary" role="status">Checking…</p>
+      <dl>
+        <dt>Website</dt>
+        <dd id="website">…</dd>
+        <dt>Task</dt>
+        <dd id="task">…</dd>
+        <dt>Last error</dt>
+        <dd id="error">…</dd>
+        <dt>Version</dt>
+        <dd id="version">…</dd>
+      </dl>
+      <button id="stop" type="button">Stop Saarathi</button>
+      <button id="copy" type="button">Copy debug log</button>
+      <button id="snapshot" type="button" aria-describedby="snapshot-hint">Save page snapshot</button>
+      <p id="notice" role="status"></p>
+      <p id="snapshot-hint" class="hint">
+        Saves the open Amazon page as an HTML file for test fixtures. It can contain your name and address:
+        remove them before sharing.
+      </p>
+    </main>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

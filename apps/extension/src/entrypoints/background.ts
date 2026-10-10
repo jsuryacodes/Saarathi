@@ -9,6 +9,7 @@ import { browser } from 'wxt/browser';
 import { defineBackground } from 'wxt/utils/define-background';
 import { setBadge } from '../core/indicator';
 import { log, persistLogs } from '../core/logger';
+import type { PopupRequest, PopupStatus } from '../core/messages';
 import { getAgentTabId, initAgentTab, isAgentTabOpen, sendToTab } from '../core/tabs';
 import { createTaskRunner, type IntentHandlers } from '../core/taskRunner';
 import { addToCart } from '../intents/addToCart';
@@ -37,6 +38,8 @@ export default defineBackground(() => {
   });
   void initAgentTab(() => transport.broadcast(status()));
   let taskOwner: Client | undefined;
+  const websites = new Set<Client>();
+  let lastError: PopupStatus['lastError'];
 
   const status = (): ExtensionMessage => {
     const activeTaskId = runner.activeTaskId;
@@ -50,10 +53,12 @@ export default defineBackground(() => {
 
   transport.start({
     onConnect(client) {
+      websites.add(client);
       client.send(status());
     },
 
     onDisconnect(client) {
+      websites.delete(client);
       // The website tab that asked for the task is gone: nobody is listening any more.
       if (client === taskOwner) runner.cancel();
     },
@@ -95,7 +100,16 @@ export default defineBackground(() => {
           break;
         case 'task.start':
           taskOwner = client;
-          void runner.start(msg.taskId, msg.payload.intent, client.send, client.tabId);
+          void runner.start(
+            msg.taskId,
+            msg.payload.intent,
+            (event) => {
+              if (event.type === 'task.error' && event.payload.reason !== 'superseded')
+                lastError = { code: event.payload.code, reason: event.payload.reason, at: Date.now() };
+              client.send(event);
+            },
+            client.tabId,
+          );
           break;
         case 'task.cancel':
           runner.cancel(msg.taskId);
@@ -105,5 +119,26 @@ export default defineBackground(() => {
           break;
       }
     },
+  });
+
+  // Popup: status, and the "Stop Saarathi" kill switch. Only our own extension pages may ask
+  // (content scripts send from the web page's URL, so they can't).
+  browser.runtime.onMessage.addListener((req: PopupRequest, sender, sendResponse) => {
+    if (sender.id !== browser.runtime.id || !sender.url?.startsWith(browser.runtime.getURL('/'))) return;
+    if (req.popup === 'stop') {
+      runner.cancel();
+      void setBadge(false);
+      const tabId = getAgentTabId();
+      if (tabId !== undefined) void sendToTab(tabId, { cmd: 'banner', show: false }).catch(() => {});
+      log('info', 'stopped from the popup');
+    }
+    const task = runner.activeTask;
+    sendResponse({
+      version: browser.runtime.getManifest().version,
+      websites: websites.size,
+      agentTabOpen: isAgentTabOpen(),
+      ...(task && { task }),
+      ...(lastError && { lastError }),
+    } satisfies PopupStatus);
   });
 });

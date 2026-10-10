@@ -8,13 +8,13 @@ Full brief: `docs/BUILD_PLAN.md`. Contract: `docs/PROTOCOL.md`.
 
 - `packages/protocol` — `@saarathi/protocol`, zod schemas + types + constants. **Source of truth.**
 - `packages/extension-client` — `@saarathi/extension-client`, SDK + React hook for the website.
-- `apps/extension` — WXT MV3 extension: `entrypoints/`, `core/`, `transport/`, `intents/`, `adapters/amazon/`.
+- `apps/extension` — WXT MV3 extension: `entrypoints/` (background, bridge + amazon content scripts, popup), `core/`, `transport/`, `intents/`, `adapters/amazon/`.
 - `apps/test-console` — Vite page on `localhost:5174` that drives the extension.
 - `apps/web` — **owned by teammate. Never edit.**
 
 ## Commands
 
-`pnpm install` · `pnpm test` · `pnpm typecheck` · `pnpm lint` · `pnpm build` · `pnpm format`
+`pnpm install` · `pnpm test` · `pnpm typecheck` · `pnpm lint` · `pnpm build` · `pnpm format` · `pnpm smoke` (optional live check; see README)
 
 All four of typecheck, lint, test, build must pass before every PR.
 
@@ -27,6 +27,7 @@ All four of typecheck, lint, test, build must pass before every PR.
 - Sign-in / OTP / CAPTCHA pages are handed to the user (`core/handoff.ts`): ask, focus the Amazon tab, watch until the page is gone, resume. Never fill them in.
 - No fixed sleeps (only tiny backoffs inside `waitFor`). Every task ends in exactly one `task.result` or `task.error`.
 - Pin exact dependency versions.
+- Fixtures are real Amazon.in pages (`docs/FIXTURES.md`). Check a change against live Amazon too: fixtures have no scripts or layout, and live pages have surprised us (duplicate hidden Add to Cart buttons, JSON inside `#availability`).
 
 ## Safety rules (from the brief §5.6, verbatim)
 
