@@ -8,7 +8,7 @@ import {
 import { browser } from 'wxt/browser';
 import { defineBackground } from 'wxt/utils/define-background';
 import { setBadge } from '../core/indicator';
-import { log } from '../core/logger';
+import { log, persistLogs } from '../core/logger';
 import { getAgentTabId, initAgentTab, isAgentTabOpen, sendToTab } from '../core/tabs';
 import { createTaskRunner, type IntentHandlers } from '../core/taskRunner';
 import { searchProduct } from '../intents/searchProduct';
@@ -20,6 +20,7 @@ const handlers: IntentHandlers = {
 };
 
 export default defineBackground(() => {
+  void persistLogs();
   const transport: Transport = createBridgeTransport();
   const runner = createTaskRunner(handlers, () => {
     transport.broadcast(status());
@@ -88,14 +89,13 @@ export default defineBackground(() => {
           break;
         case 'task.start':
           taskOwner = client;
-          void runner.start(msg.taskId, msg.payload.intent, client.send);
+          void runner.start(msg.taskId, msg.payload.intent, client.send, client.tabId);
           break;
         case 'task.cancel':
           runner.cancel(msg.taskId);
           break;
         case 'task.user_response':
-          // needs_user arrives in PR #5; until then there is never a pending question.
-          log('info', 'ignored user_response with no pending question', { taskId: msg.taskId });
+          runner.respond(msg.taskId, msg.payload);
           break;
       }
     },

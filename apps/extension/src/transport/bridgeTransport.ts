@@ -14,8 +14,10 @@ export function createBridgeTransport(): Transport {
           log('warn', 'rejected bridge port from disallowed origin', { url: port.sender?.url });
           return port.disconnect();
         }
+        const tabId = port.sender?.tab?.id;
         const client: Client = {
-          id: `tab:${port.sender?.tab?.id}:${crypto.randomUUID().slice(0, 8)}`,
+          id: `tab:${tabId}:${crypto.randomUUID().slice(0, 8)}`,
+          ...(tabId !== undefined && { tabId }),
           send(msg) {
             try {
               port.postMessage(msg);

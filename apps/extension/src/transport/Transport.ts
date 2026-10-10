@@ -3,6 +3,8 @@ import type { ExtensionMessage } from '@saarathi/protocol';
 /** One connected website instance (a browser tab today; a mobile session over a relay later). */
 export interface Client {
   readonly id: string;
+  /** Browser tab of the website, when it has one (used to give focus back after a handoff). */
+  readonly tabId?: number;
   send(msg: ExtensionMessage): void;
 }
 

@@ -31,11 +31,18 @@ export const BRIDGE_PORT_NAME = 'saarathi-bridge';
 export const KEEPALIVE = 'saarathi.keepalive';
 export const KEEPALIVE_MS = 20_000;
 
-/** Per-stage timeouts (ms). */
+/** Timeouts (ms). On expiry a task ends with TIMEOUT (and its stage), never a hang. */
 export const TIMEOUTS = {
   navigation: 15_000,
   waitFor: 8_000,
   pageFetch: 10_000,
   cartVerify: 10_000,
-  search: 45_000,
+  /** Overall limit per task, excluding time spent waiting for the user. */
+  task: { search_product: 45_000, get_product_details: 30_000, add_to_cart: 45_000, get_cart: 30_000 },
+  /** How long the user gets to sign in / pass a CAPTCHA / enter an OTP in the Amazon tab. */
+  handoff: 180_000,
+  /** How long a yes/no confirmation waits. */
+  confirm: 60_000,
+  /** Progress is sent at least this often during long stages. */
+  heartbeat: 4_000,
 } as const;
