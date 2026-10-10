@@ -20,3 +20,5 @@ Amazon changes its markup. When a parser breaks on a live page:
 2. Trim it: `node apps/extension/scripts/trim-fixture.mjs raw.html apps/extension/src/adapters/amazon/__fixtures__/<name>.html`
 3. **Scrub personal data by hand** if the page came from a signed-in browser: search the file for your name ("Hello, …"), delivery address / PIN code, email, phone, order or cart details. The trim script only redacts session tokens.
 4. Fix `selectors.ts` (add a fallback rather than replacing the old selector), and add or update a test.
+
+Trimmed fixtures have no `<script>` tags, but live pages do, sometimes _inside_ the elements we read (e.g. JSON in `#availability`). The `text()` helper in `dom.ts` ignores script/style contents; keep a small inline-script case in the tests when touching it.
