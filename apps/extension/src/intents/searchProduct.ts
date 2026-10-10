@@ -1,33 +1,15 @@
 import { DEFAULTS, type Item, type SearchResult } from '@saarathi/protocol';
-import type { PageKind } from '../adapters/amazon/detect';
 import type { RawItem } from '../adapters/amazon/parseSearch';
 import { rankItems } from '../adapters/amazon/rank';
 import { collapseVariants, dropAccessories, filterItems } from '../adapters/amazon/relevance';
 import { describeSearch, searchSummary, spokenTitle } from '../adapters/amazon/summarize';
 import { searchUrl } from '../adapters/amazon/urls';
 import { TIMEOUTS } from '../config';
-import { TaskError } from '../core/events';
 import { log } from '../core/logger';
-import { handOff, isBlocking } from '../core/handoff';
-import type { SearchPage } from '../core/messages';
-import { agentTabHandoff, isAgentTabOpen, openInAgentTab, sendToTab } from '../core/tabs';
+import { pageError } from '../core/handoff';
+import type { ProductPage, SearchPage } from '../core/messages';
+import { isAgentTabOpen, openAndRead, sendToTab } from '../core/tabs';
 import type { IntentHandler } from '../core/taskRunner';
-
-function failOn(kind: PageKind, what: string): void {
-  switch (kind) {
-    case 'login': // only reached when the user didn't get past it after two handoffs
-    case 'otp':
-      throw new TaskError('LOGIN_REQUIRED', 'Amazon still wants you to sign in.', true);
-    case 'captcha':
-      throw new TaskError('CAPTCHA', 'Amazon is still showing a security check.', true);
-    case 'no_results':
-      throw new TaskError('NO_RESULTS', `Amazon found nothing for ${what}.`);
-    case 'error':
-      throw new TaskError('NAVIGATION_FAILED', 'Amazon showed an error page.', true);
-    case 'unknown':
-      throw new TaskError('PARSE_FAILED', "I opened Amazon but couldn't read the results.", true);
-  }
-}
 
 export const searchProduct: IntentHandler<'search_product'> = async (intent, ctx) => {
   const what = describeSearch(intent);
@@ -44,23 +26,15 @@ export const searchProduct: IntentHandler<'search_product'> = async (intent, ctx
   const select = (raw: RawItem[], f = filters) =>
     collapseVariants(dropAccessories(filterItems(raw, f), intent.query));
 
-  const loadFirstPage = async () => {
-    const tabId = await openInAgentTab(searchUrl(intent), ctx.signal);
-    const page = await sendToTab<SearchPage>(tabId, { cmd: 'readSearch', timeoutMs: TIMEOUTS.waitFor });
-    ctx.signal.throwIfAborted();
-    return { tabId, first: page };
-  };
-
   if (!isAgentTabOpen()) ctx.progress('opening_site', 'Opening Amazon.');
   ctx.progress('searching', `Searching Amazon for ${what}.`);
-  let { tabId, first } = await loadFirstPage();
-  // Sign-in / OTP / CAPTCHA: the user gets past it in the Amazon tab, then we search again.
-  for (let handoffs = 0; isBlocking(first.kind) && handoffs < 2; handoffs++) {
-    await handOff(ctx, first.kind, agentTabHandoff(tabId, ctx.ownerTabId));
-    ctx.progress('searching', `Thanks. Searching Amazon for ${what} again.`);
-    ({ tabId, first } = await loadFirstPage());
-  }
-  failOn(first.kind, what);
+  const { tabId, page: first } = await openAndRead(
+    ctx,
+    searchUrl(intent),
+    (id) => sendToTab<SearchPage>(id, { cmd: 'readSearch', timeoutMs: TIMEOUTS.waitFor }),
+    () => ctx.progress('searching', `Thanks. Searching Amazon for ${what} again.`),
+  );
+  if (first.kind !== 'results') throw pageError(first.kind, what);
 
   ctx.progress('reading_results', `Reading ${first.items.length} results.`);
   const raw = [...first.items];
@@ -99,6 +73,23 @@ export const searchProduct: IntentHandler<'search_product'> = async (intent, ctx
       score,
       reasons,
     }));
+
+  // Details for the top 3, fetched in parallel without leaving the results page.
+  if (intent.withDetails && items.length) {
+    const top = items.slice(0, 3);
+    ctx.progress('reading_details', `Reading details for the top ${top.length}.`);
+    const pages = await sendToTab<ProductPage[]>(tabId, {
+      cmd: 'fetchProducts',
+      asins: top.map((i) => i.asin),
+      timeoutMs: TIMEOUTS.pageFetch,
+    }).catch(() => []);
+    ctx.signal.throwIfAborted();
+    top.forEach((item, i) => {
+      const details = pages[i]?.details;
+      if (details) item.details = details;
+      else degraded = true;
+    });
+  }
 
   // For "Nothing under ₹5,000 matched. The cheapest was ₹6,499.": Amazon's URL filter hid everything
   // over budget, so look at one unfiltered page sorted by price.

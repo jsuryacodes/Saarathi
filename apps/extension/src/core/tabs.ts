@@ -2,10 +2,11 @@ import { browser } from 'wxt/browser';
 import { TIMEOUTS } from '../config';
 import type { PageKind } from '../adapters/amazon/detect';
 import { TaskError } from './events';
-import type { HandoffTab } from './handoff';
+import { handOff, isBlocking, type HandoffTab } from './handoff';
 import { log } from './logger';
 import type { ContentError, ContentRequest, Pong } from './messages';
 import { assertSafeUrl } from './safety';
+import type { TaskContext } from './taskRunner';
 import { waitFor } from './wait';
 
 // One reusable "agent tab" on Amazon per browser session. Its id survives service-worker restarts.
@@ -89,4 +90,29 @@ export async function openInAgentTab(url: string, signal: AbortSignal): Promise<
   );
   await sendToTab(id, { cmd: 'banner', show: true }).catch(() => {});
   return id;
+}
+
+/**
+ * Open `url` in the agent tab and read it with `read`. Sign-in / OTP / CAPTCHA pages are handed to
+ * the user (at most twice); after each, `onRetry` runs and the page is opened again.
+ */
+export async function openAndRead<P extends { kind: PageKind }>(
+  ctx: TaskContext,
+  url: string,
+  read: (tabId: number) => Promise<P>,
+  onRetry?: () => void,
+): Promise<{ tabId: number; page: P }> {
+  const load = async () => {
+    const tabId = await openInAgentTab(url, ctx.signal);
+    const page = await read(tabId);
+    ctx.signal.throwIfAborted();
+    return { tabId, page };
+  };
+  let opened = await load();
+  for (let handoffs = 0; isBlocking(opened.page.kind) && handoffs < 2; handoffs++) {
+    await handOff(ctx, opened.page.kind, agentTabHandoff(opened.tabId, ctx.ownerTabId));
+    onRetry?.();
+    opened = await load();
+  }
+  return opened;
 }

@@ -1,7 +1,7 @@
 import type { Item } from '@saarathi/protocol';
 import { describe, expect, it } from 'vitest';
 import { toPrice } from './price';
-import { describeSearch, searchSummary, spokenTitle } from './summarize';
+import { describeSearch, productSummary, searchSummary, spokenTitle } from './summarize';
 
 describe('spokenTitle', () => {
   it.each([
@@ -81,6 +81,33 @@ describe('summaries', () => {
     );
     expect(searchSummary({ what, items: [], total: 0 })).toBe(
       'Nothing matched smartphone under ₹50,000. Want to try different words or filters?',
+    );
+  });
+});
+
+describe('productSummary', () => {
+  const details = {
+    asin: 'B0FN7QTRPY',
+    title: 'Samsung Galaxy M07',
+    spokenTitle: 'Samsung Galaxy M07 Mobile, 4 GB, 64 GB',
+    price: toPrice(11999),
+    rating: 4.2,
+    reviewCount: 2645,
+    inStock: true,
+    bullets: ['Fast'],
+    specs: {},
+    url: 'https://www.amazon.in/dp/B0FN7QTRPY',
+  };
+
+  it('says price, stock, rating and offers the features', () => {
+    expect(productSummary(details)).toBe(
+      "The Samsung Galaxy M07 Mobile, 4 GB, 64 GB costs ₹11,999 and is in stock. It's rated 4.2 from 2,645 reviews. Want me to read the key features?",
+    );
+  });
+
+  it('says when it cannot be bought', () => {
+    expect(productSummary({ ...details, price: null, inStock: false, rating: undefined, bullets: [] })).toBe(
+      "The Samsung Galaxy M07 Mobile, 4 GB, 64 GB isn't available to buy right now.",
     );
   });
 });

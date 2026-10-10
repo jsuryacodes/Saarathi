@@ -1,4 +1,4 @@
-import type { Item, SearchProductIntent } from '@saarathi/protocol';
+import type { Item, ProductDetails, SearchProductIntent } from '@saarathi/protocol';
 import { formatInr } from './price';
 import { reviewsText } from './rank';
 import { specs, titleHead } from './relevance';
@@ -61,4 +61,17 @@ export function searchSummary({ what, items, total, maxPrice, cheapestOverBudget
   const pick = `The top pick is the ${top.spokenTitle} at ${top.price?.display ?? 'an unknown price'}${rating}.`;
   if (items.length === 1) return `${found} ${pick}`;
   return `${found} ${pick} Want me to read ${items.length === 2 ? 'both' : `all ${word(items.length)}`}?`;
+}
+
+/** "The Samsung Galaxy M07 Mobile, 4 GB, 64 GB costs ₹11,999 and is in stock. It's rated 4.2 from 2,645 reviews. …" */
+export function productSummary(d: ProductDetails): string {
+  const price = d.price ? `costs ${d.price.display}` : 'has no price listed';
+  const first = d.inStock
+    ? `The ${d.spokenTitle} ${price} and is in stock.`
+    : `The ${d.spokenTitle} isn't available to buy right now.`;
+  const rating =
+    d.rating === undefined
+      ? ''
+      : ` It's rated ${d.rating}${d.reviewCount ? ` from ${reviewsText(d.reviewCount)}` : ''}.`;
+  return `${first}${rating}${d.bullets.length ? ' Want me to read the key features?' : ''}`;
 }
