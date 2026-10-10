@@ -8,16 +8,18 @@ import { searchUrl } from '../adapters/amazon/urls';
 import { TIMEOUTS } from '../config';
 import { TaskError } from '../core/events';
 import { log } from '../core/logger';
+import { handOff, isBlocking } from '../core/handoff';
 import type { SearchPage } from '../core/messages';
-import { isAgentTabOpen, openInAgentTab, sendToTab } from '../core/tabs';
+import { agentTabHandoff, isAgentTabOpen, openInAgentTab, sendToTab } from '../core/tabs';
 import type { IntentHandler } from '../core/taskRunner';
 
 function failOn(kind: PageKind, what: string): void {
   switch (kind) {
-    case 'login': // PR #5 turns these two into a needs_user handoff that resumes by itself.
-      throw new TaskError('LOGIN_REQUIRED', 'Amazon wants you to sign in first.', true);
+    case 'login': // only reached when the user didn't get past it after two handoffs
+    case 'otp':
+      throw new TaskError('LOGIN_REQUIRED', 'Amazon still wants you to sign in.', true);
     case 'captcha':
-      throw new TaskError('CAPTCHA', 'Amazon is showing a security check.', true);
+      throw new TaskError('CAPTCHA', 'Amazon is still showing a security check.', true);
     case 'no_results':
       throw new TaskError('NO_RESULTS', `Amazon found nothing for ${what}.`);
     case 'error':
@@ -42,11 +44,22 @@ export const searchProduct: IntentHandler<'search_product'> = async (intent, ctx
   const select = (raw: RawItem[], f = filters) =>
     collapseVariants(dropAccessories(filterItems(raw, f), intent.query));
 
+  const loadFirstPage = async () => {
+    const tabId = await openInAgentTab(searchUrl(intent), ctx.signal);
+    const page = await sendToTab<SearchPage>(tabId, { cmd: 'readSearch', timeoutMs: TIMEOUTS.waitFor });
+    ctx.signal.throwIfAborted();
+    return { tabId, first: page };
+  };
+
   if (!isAgentTabOpen()) ctx.progress('opening_site', 'Opening Amazon.');
   ctx.progress('searching', `Searching Amazon for ${what}.`);
-  const tabId = await openInAgentTab(searchUrl(intent), ctx.signal);
-  const first = await sendToTab<SearchPage>(tabId, { cmd: 'readSearch', timeoutMs: TIMEOUTS.waitFor });
-  ctx.signal.throwIfAborted();
+  let { tabId, first } = await loadFirstPage();
+  // Sign-in / OTP / CAPTCHA: the user gets past it in the Amazon tab, then we search again.
+  for (let handoffs = 0; isBlocking(first.kind) && handoffs < 2; handoffs++) {
+    await handOff(ctx, first.kind, agentTabHandoff(tabId, ctx.ownerTabId));
+    ctx.progress('searching', `Thanks. Searching Amazon for ${what} again.`);
+    ({ tabId, first } = await loadFirstPage());
+  }
   failOn(first.kind, what);
 
   ctx.progress('reading_results', `Reading ${first.items.length} results.`);

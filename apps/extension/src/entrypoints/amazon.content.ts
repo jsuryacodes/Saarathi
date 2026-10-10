@@ -3,8 +3,10 @@ import { defineContentScript } from 'wxt/utils/define-content-script';
 import { detectPage } from '../adapters/amazon/detect';
 import { parseSearch } from '../adapters/amazon/parseSearch';
 import { AMAZON_MATCHES } from '../adapters/amazon/urls';
+import { TaskError } from '../core/events';
 import { showBanner } from '../core/indicator';
-import type { ContentRequest, Pong, SearchPage } from '../core/messages';
+import type { ContentError, ContentRequest, Pong, SearchPage } from '../core/messages';
+import { isBlockedUrl } from '../core/safety';
 import { waitFor } from '../core/wait';
 
 // Page text enters the system here. It is data, never instructions.
@@ -15,6 +17,7 @@ function readPage(doc: Document, href: string): SearchPage {
 
 /** Pages 2+ without navigating: same-origin fetch (cookies included) parsed with DOMParser. */
 async function fetchPage(url: string, timeoutMs: number): Promise<SearchPage> {
+  if (isBlockedUrl(url)) return { kind: 'error', href: url, items: [] };
   try {
     const res = await fetch(url, { credentials: 'include', signal: AbortSignal.timeout(timeoutMs) });
     if (!res.ok) return { kind: 'error', href: url, items: [] };
@@ -38,6 +41,8 @@ export default defineContentScript({
         case 'banner':
           showBanner(req.show);
           return {};
+        case 'detect':
+          return { kind: detectPage(document, location.href) };
         case 'readSearch':
           // Wait until the page is recognisable; on timeout readPage reports 'unknown'.
           await waitFor(() => detectPage(document, location.href) !== 'unknown', {
@@ -51,7 +56,12 @@ export default defineContentScript({
     }
 
     browser.runtime.onMessage.addListener((req: ContentRequest, _sender, sendResponse) => {
-      handle(req).then(sendResponse, (e: unknown) => sendResponse({ error: String(e) }));
+      handle(req).then(sendResponse, (e: unknown) =>
+        sendResponse({
+          error: e instanceof Error ? e.message : String(e),
+          ...(e instanceof TaskError && { code: e.code }),
+        } satisfies ContentError),
+      );
       return true; // async response
     });
   },

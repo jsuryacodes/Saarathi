@@ -18,7 +18,14 @@ describe('detectPage', () => {
     expect(detectPage(empty, 'https://www.amazon.in/ap/signin?openid.return_to=x')).toBe('login');
     expect(detectPage(empty, 'https://www.amazon.in/ax/claim?arb=1')).toBe('login');
     expect(detectPage(empty, 'https://www.amazon.in/errors/validateCaptcha')).toBe('captcha');
+    expect(detectPage(empty, 'https://www.amazon.in/ap/mfa?arb=1')).toBe('otp');
+    expect(detectPage(empty, 'https://www.amazon.in/ap/cvf/request')).toBe('otp');
     expect(detectPage(empty, SEARCH)).toBe('unknown');
+  });
+
+  it('spots an OTP form on any URL', () => {
+    const otp = new DOMParser().parseFromString('<form><input id="auth-mfa-otpcode"></form>', 'text/html');
+    expect(detectPage(otp, 'https://www.amazon.in/ax/claim?x=1')).toBe('otp');
   });
 
   it('spots Amazon error pages', () => {

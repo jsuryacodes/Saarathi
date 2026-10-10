@@ -42,6 +42,13 @@ export const SEARCH = {
 export const DETECT = {
   captcha: ['form[action*="validateCaptcha"]', '#captchacharacters', 'img[src*="/captcha/"]'],
   login: ['form[name="signIn"]', '#ap_email', '#ap_email_login', '#ap_password'],
+  /** One-time-password / two-step verification inputs. */
+  otp: [
+    '#auth-mfa-otpcode',
+    '#cvf-input-code',
+    'input[name="otpCode"]',
+    'input[name="code"][autocomplete="one-time-code"]',
+  ],
   /** Holds "No results for …" */
   noResults: ['.s-main-slot .s-no-outline', '.s-no-outline', '[cel_widget_id^="MAIN-MESSAGING"]'],
 } as const;
