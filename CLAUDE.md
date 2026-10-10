@@ -11,6 +11,7 @@ Full brief: `docs/BUILD_PLAN.md`. Contract: `docs/PROTOCOL.md`.
 - `apps/extension` — WXT MV3 extension: `entrypoints/` (background, bridge + amazon content scripts, popup), `core/`, `transport/`, `intents/`, `adapters/amazon/`.
 - `apps/test-console` — Vite page on `localhost:5174` that drives the extension.
 - `apps/web` — **owned by teammate. Never edit.**
+- `backend/` — Python FastAPI: Bhashini (ASR/MT/TTS/OCR) + NVIDIA Nemotron, holds all API keys. Reference: `backend/BACKEND.md` (update its changelog with every backend change). Commands, from `backend/` with its `.venv`: `python -m pytest`, `uvicorn app.main:app --reload --port 8000`. Commands it emits must match `packages/protocol` exactly (strict intents: no unknown keys, no nulls). Keys only in `backend/.env`.
 
 ## Commands
 

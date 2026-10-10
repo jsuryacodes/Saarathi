@@ -28,6 +28,7 @@ Safety is enforced in code: every click goes through `guardClick` (no Buy Now / 
 | `apps/extension`            | The WXT (Manifest V3) Chrome extension                         |
 | `apps/test-console`         | Vite page on `localhost:5174` to drive the extension           |
 | `apps/web`                  | Teammate's React website (reserved)                            |
+| `backend/`                  | FastAPI: Bhashini speech + NVIDIA LLM, holds the API keys      |
 | `docs/`                     | Build plan, protocol, integration guide, fixtures              |
 
 ## Setup
@@ -78,4 +79,4 @@ Prices, counts and products are live Amazon.in data and will differ from the quo
 
 ## Status
 
-All milestones from [`docs/BUILD_PLAN.md`](docs/BUILD_PLAN.md) §9 are done (PRs #0–#8). Next: the teammate's website in `apps/web` on top of `@saarathi/extension-client`.
+All milestones from [`docs/BUILD_PLAN.md`](docs/BUILD_PLAN.md) §9 are done (PRs #0–#8). The voice backend (`backend/`: Bhashini ASR/MT/TTS/OCR in Telugu, Hindi and English, NVIDIA Nemotron for understanding and answers) is built and tested offline; see [`backend/README.md`](backend/README.md), [`backend/BACKEND.md`](backend/BACKEND.md) and the plan in [`backend/docs/EXECUTION_PLAN.md`](backend/docs/EXECUTION_PLAN.md). Next: the teammate's website in `apps/web` on top of `@saarathi/extension-client` and the backend.
