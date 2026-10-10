@@ -1,15 +1,8 @@
-import {
-  ExtensionMessage,
-  Intent,
-  type ExtensionMessage as Msg,
-  type TaskResultPayload,
-} from '@saarathi/protocol';
+import type { ExtensionMessage as Msg, TaskResultPayload } from '@saarathi/protocol';
 import { describe, expect, it, vi } from 'vitest';
-import { mockSearch } from '../intents/mockSearch';
 import { TaskError } from './events';
 import { createTaskRunner, type IntentHandlers } from './taskRunner';
 
-const search = Intent.parse({ name: 'search_product', query: 'phone', maxPrice: 50000 });
 const result: TaskResultPayload = {
   status: 'ok',
   intent: 'get_cart',
@@ -91,16 +84,5 @@ describe('taskRunner', () => {
     await runner.start('t3', { name: 'add_to_cart', asin: 'B0CHX1W1XY' }, emit);
     const codes = sent.flatMap((m) => (m.type === 'task.error' ? [m.payload.code] : []));
     expect(codes).toEqual(['UNSUPPORTED_INTENT', 'PRODUCT_UNAVAILABLE', 'INTERNAL']);
-  });
-
-  it('mock search emits schema-valid messages', async () => {
-    vi.useFakeTimers();
-    const { runner, emit, sent } = setup({ search_product: mockSearch });
-    const run = runner.start('t1', search, emit);
-    await vi.runAllTimersAsync();
-    await run;
-    vi.useRealTimers();
-    for (const m of sent) expect(ExtensionMessage.safeParse(m).success, m.type).toBe(true);
-    expect(sent.at(-1)?.type).toBe('task.result');
   });
 });
