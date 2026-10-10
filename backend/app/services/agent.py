@@ -142,8 +142,8 @@ def search_params(u: Understanding) -> dict[str, Any] | None:
     p: dict[str, Any] = {"query": query}
     lo = s.budget_min_inr if s.budget_min_inr and s.budget_min_inr > 0 else None
     hi = s.budget_max_inr if s.budget_max_inr and s.budget_max_inr > 0 else None
-    if lo is not None and hi is not None and lo > hi:
-        lo = None
+    if lo is not None and hi is not None and lo >= hi:
+        lo = None  # "under 2000" came back as min 2000 + max 2000 (live): keep the ceiling
     if lo is not None:
         p["minPrice"] = int(lo) if float(lo).is_integer() else lo
     if hi is not None:
@@ -152,7 +152,9 @@ def search_params(u: Understanding) -> dict[str, Any] | None:
         p["minRating"] = s.min_rating
     if s.brand and s.brand.strip():
         p["brand"] = s.brand.strip()
-    if s.sort:
+    # "relevance" is Amazon's default anyway. A minimum rating is a filter, not a request to sort by rating: Amazon's
+    # rating sort puts no-name products with a handful of reviews first (seen live), and the extension ranks anyway.
+    if s.sort and s.sort != "relevance" and not (s.sort == "rating" and "minRating" in p):
         p["sort"] = s.sort
     return p
 
@@ -236,11 +238,14 @@ async def understand(session: Session, *, audio: bytes | None = None, text: str 
             return _fixed(resp, session, "connection_slow")
         u = Understanding(detected_lang=switch, lang_confidence=1.0, chosen_transcript=only,
                           intent="change_language", slots=Slots(target_lang=switch))
-    if u.intent == "search" and u.slots.budget_min_inr is None and u.slots.budget_max_inr is None:
-        # The LLM often misses Telugu/Hindi number words: read the budget from the original words in code.
+    if u.intent == "search":
+        # The budget is read from the user's own words in code whenever they say one clearly ("under 2000",
+        # "पंद्रह हज़ार से कम", "పదిహేను వేల లోపు"), and that wins over the LLM: live, the LLM missed Telugu number
+        # words, and turned "under 2000" into min 2000 AND max 2000. The LLM's budget is the fallback.
         source = transcripts.get(u.detected_lang) or transcripts.get("typed") or " ".join(transcripts.values())
         lo, hi = numbers.budget(source)
-        u.slots.budget_min_inr, u.slots.budget_max_inr = lo, hi
+        if lo is not None or hi is not None:
+            u.slots.budget_min_inr, u.slots.budget_max_inr = lo, hi
     resp.understanding = u
 
     # 3. Language detect and lock.

@@ -181,3 +181,22 @@ async def test_page_text_is_wrapped_and_injection_removed(fake, monkeypatch):
     await agent.respond(s, RespondRequest(session_id=s.id, intent="search", extension_result=result))
     sent = fake.llm_users["llm_respond"]
     assert "<UNTRUSTED_PAGE_CONTENT>" in sent and "previous instructions" not in sent
+
+
+async def test_spoken_budget_beats_the_llms_and_bad_sorts_are_dropped(fake):
+    s = sessions.create()
+    # Live: "under 2000" came back as min 2000 + max 2000, plus sort "rating" next to a rating filter.
+    fake.understanding = understanding("search", lang="en", query="wireless earphones", budget_min_inr=2000,
+                                       budget_max_inr=2000, min_rating=4, sort="rating")
+    r = await agent.understand(s, text="wireless earphones under 2000 rated above 4")
+    assert r.commands[0].params == {"query": "wireless earphones", "maxPrice": 2000, "minRating": 4.0}
+
+    # No clear budget words: the LLM's budget stands, but min == max still keeps only the ceiling.
+    fake.understanding = understanding("search", lang="en", query="phone", budget_min_inr=9000,
+                                       budget_max_inr=9000, sort="relevance")
+    r = await agent.understand(s, text="a phone for about nine thousand")
+    assert r.commands[0].params == {"query": "phone", "maxPrice": 9000}
+
+    fake.understanding = understanding("search", lang="en", query="earphones", sort="rating")
+    r = await agent.understand(s, text="highest rated earphones")
+    assert r.commands[0].params == {"query": "earphones", "sort": "rating"}
