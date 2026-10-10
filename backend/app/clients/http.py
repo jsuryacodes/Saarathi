@@ -1,0 +1,53 @@
+"""One shared httpx client and a retry helper (one retry on network errors, 429 and 5xx)."""
+
+import time
+
+import httpx
+
+_client: httpx.AsyncClient | None = None
+
+
+def client() -> httpx.AsyncClient:
+    global _client
+    if _client is None or _client.is_closed:
+        _client = httpx.AsyncClient(follow_redirects=False)
+    return _client
+
+
+async def close() -> None:
+    global _client
+    if _client is not None:
+        await _client.aclose()
+        _client = None
+
+
+class UpstreamError(Exception):
+    """An outside service failed. `stage` names the call (asr_te, mt_en_hi, llm_understand, ...)."""
+
+    def __init__(self, stage: str, message: str):
+        super().__init__(f"{stage}: {message}")
+        self.stage = stage
+        self.message = message
+
+
+def _retryable(status: int) -> bool:
+    return status == 429 or status >= 500
+
+
+async def post(stage: str, url: str, *, timeout: float, **kwargs) -> tuple[httpx.Response, int]:
+    """POST with one retry. Returns (response, elapsed ms). Raises UpstreamError; never includes headers (keys)."""
+    started = time.perf_counter()
+    last = ""
+    for attempt in range(2):
+        try:
+            r = await client().post(url, timeout=timeout, **kwargs)
+        except httpx.TransportError as e:
+            last = f"network error ({type(e).__name__})"
+            continue
+        if _retryable(r.status_code) and attempt == 0:
+            last = f"HTTP {r.status_code}"
+            continue
+        if r.status_code >= 400:
+            raise UpstreamError(stage, f"HTTP {r.status_code}: {r.text[:200]}")
+        return r, int((time.perf_counter() - started) * 1000)
+    raise UpstreamError(stage, last)
