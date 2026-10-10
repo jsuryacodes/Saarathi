@@ -21,17 +21,17 @@ Safety is enforced in code: every click goes through `guardClick` (no Buy Now / 
 
 ## Repo map
 
-| Path                        | What                                                           |
-| --------------------------- | -------------------------------------------------------------- |
-| `packages/protocol`         | `@saarathi/protocol`: zod schemas + types. Source of truth.    |
-| `packages/extension-client` | `@saarathi/extension-client`: SDK + React hook for the website |
-| `packages/voice-client`     | `@saarathi/voice-client`: mic + VAD + turn loop + spoken replies |
+| Path                        | What                                                              |
+| --------------------------- | ----------------------------------------------------------------- |
+| `packages/protocol`         | `@saarathi/protocol`: zod schemas + types. Source of truth.       |
+| `packages/extension-client` | `@saarathi/extension-client`: SDK + React hook for the website    |
+| `packages/voice-client`     | `@saarathi/voice-client`: mic + VAD + turn loop + spoken replies  |
 | `apps/voice`                | Accessible voice page on `localhost:5176` (built on voice-client) |
-| `apps/extension`            | The WXT (Manifest V3) Chrome extension                         |
-| `apps/test-console`         | Vite page on `localhost:5174` to drive the extension           |
-| `apps/web`                  | Teammate's React website (reserved)                            |
-| `backend/`                  | FastAPI: Bhashini speech + NVIDIA LLM, holds the API keys      |
-| `docs/`                     | Build plan, protocol, integration guide, fixtures              |
+| `apps/extension`            | The WXT (Manifest V3) Chrome extension                            |
+| `apps/test-console`         | Vite page on `localhost:5174` to drive the extension              |
+| `apps/web`                  | Teammate's React website (reserved)                               |
+| `backend/`                  | FastAPI: Bhashini speech + NVIDIA LLM, holds the API keys         |
+| `docs/`                     | Build plan, protocol, integration guide, fixtures                 |
 
 ## Setup
 
