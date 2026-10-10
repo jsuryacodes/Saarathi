@@ -139,10 +139,19 @@ export function createVoiceAgent(opts: VoiceAgentOptions): VoiceAgent {
   let mic: Listener | undefined;
   let lastReply: Reply | undefined;
 
+  let stopTicks: (() => void) | undefined;
+
   function setState(s: AgentState) {
     if (s === state) return;
     state = s;
     mic?.setStrict(s === 'speaking');
+    // A soft tick while the user waits (backend or Amazon), so silence never means "is it still there?".
+    const busy = s === 'thinking' || s === 'working';
+    if (busy && !stopTicks) stopTicks = earcons?.loop('working', TICK_MS);
+    if (!busy) {
+      stopTicks?.();
+      stopTicks = undefined;
+    }
     emit('state', s);
   }
 
@@ -372,7 +381,6 @@ export function createVoiceAgent(opts: VoiceAgentOptions): VoiceAgent {
     if (u.play_first) await playPrompt(u.play_first, u.lang, signal);
     if (signal.aborted) return;
     setState('working');
-    const stopTicks = earcons?.loop('working', TICK_MS);
     try {
       const results = await work;
       body.extension_result = intent === 'compare' ? results : results[0];
@@ -380,8 +388,6 @@ export function createVoiceAgent(opts: VoiceAgentOptions): VoiceAgent {
       if (signal.aborted) return;
       const err = e as { code?: string; message?: string };
       body.extension_error = { code: err.code ?? 'INTERNAL', reason: err.message ?? '' };
-    } finally {
-      stopTicks?.();
     }
     if (signal.aborted) return;
     emit('log', {
