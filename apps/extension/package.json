@@ -1,0 +1,20 @@
+{
+  "name": "@saarathi/extension",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Saarathi's hands and eyes: browses Amazon.in for the voice website.",
+  "scripts": {
+    "dev": "wxt",
+    "build": "wxt build",
+    "typecheck": "tsc",
+    "postinstall": "wxt prepare"
+  },
+  "dependencies": {
+    "@saarathi/protocol": "workspace:*",
+    "zod": "4.6.5"
+  },
+  "devDependencies": {
+    "wxt": "0.21.4"
+  }
+}
