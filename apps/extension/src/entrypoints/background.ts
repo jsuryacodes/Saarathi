@@ -11,12 +11,14 @@ import { setBadge } from '../core/indicator';
 import { log, persistLogs } from '../core/logger';
 import { getAgentTabId, initAgentTab, isAgentTabOpen, sendToTab } from '../core/tabs';
 import { createTaskRunner, type IntentHandlers } from '../core/taskRunner';
+import { getProductDetails } from '../intents/getProductDetails';
 import { searchProduct } from '../intents/searchProduct';
 import { createBridgeTransport } from '../transport/bridgeTransport';
 import type { Client, Transport } from '../transport/Transport';
 
 const handlers: IntentHandlers = {
   search_product: searchProduct,
+  get_product_details: getProductDetails,
 };
 
 export default defineBackground(() => {

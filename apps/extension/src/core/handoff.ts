@@ -37,6 +37,25 @@ const HANDOFFS: Record<
 
 export const isBlocking = (kind: PageKind): kind is BlockingKind => kind in HANDOFFS;
 
+/** The error for a page we can't use (after any handoffs). `what` describes a search, e.g. "smartphone". */
+export function pageError(kind: PageKind, what = 'that'): TaskError {
+  switch (kind) {
+    case 'login':
+    case 'otp':
+      return new TaskError('LOGIN_REQUIRED', 'Amazon still wants you to sign in.', true);
+    case 'captcha':
+      return new TaskError('CAPTCHA', 'Amazon is still showing a security check.', true);
+    case 'no_results':
+      return new TaskError('NO_RESULTS', `Amazon found nothing for ${what}.`);
+    case 'not_found':
+      return new TaskError('PRODUCT_UNAVAILABLE', "I couldn't find that product on Amazon.");
+    case 'error':
+      return new TaskError('NAVIGATION_FAILED', 'Amazon showed an error page.', true);
+    default:
+      return new TaskError('PARSE_FAILED', "I opened Amazon but couldn't read the page.", true);
+  }
+}
+
 export interface HandoffTab {
   /** Bring the blocked page to the front. */
   focus(): Promise<void>;
