@@ -7,19 +7,28 @@ import {
 } from '@saarathi/protocol';
 import { browser } from 'wxt/browser';
 import { defineBackground } from 'wxt/utils/define-background';
+import { setBadge } from '../core/indicator';
 import { log } from '../core/logger';
+import { getAgentTabId, initAgentTab, isAgentTabOpen, sendToTab } from '../core/tabs';
 import { createTaskRunner, type IntentHandlers } from '../core/taskRunner';
-import { mockSearch } from '../intents/mockSearch';
+import { searchProduct } from '../intents/searchProduct';
 import { createBridgeTransport } from '../transport/bridgeTransport';
 import type { Client, Transport } from '../transport/Transport';
 
 const handlers: IntentHandlers = {
-  search_product: mockSearch,
+  search_product: searchProduct,
 };
 
 export default defineBackground(() => {
   const transport: Transport = createBridgeTransport();
-  const runner = createTaskRunner(handlers, () => transport.broadcast(status()));
+  const runner = createTaskRunner(handlers, () => {
+    transport.broadcast(status());
+    const busy = runner.activeTaskId !== undefined;
+    void setBadge(busy);
+    const tabId = getAgentTabId();
+    if (!busy && tabId !== undefined) void sendToTab(tabId, { cmd: 'banner', show: false }).catch(() => {});
+  });
+  void initAgentTab(() => transport.broadcast(status()));
   let taskOwner: Client | undefined;
 
   const status = (): ExtensionMessage => {
@@ -28,7 +37,7 @@ export default defineBackground(() => {
       connected: true,
       busy: activeTaskId !== undefined,
       ...(activeTaskId && { activeTaskId }),
-      agentTabOpen: false,
+      agentTabOpen: isAgentTabOpen(),
     });
   };
 

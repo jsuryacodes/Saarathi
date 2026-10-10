@@ -8,6 +8,7 @@ export default defineConfig({
     name: 'Saarathi',
     description: 'Voice-first shopping helper: browses Amazon.in for the Saarathi website.',
     // Permissions are added milestone by milestone; the full allowed set is tabs, scripting, storage, downloads.
-    permissions: [],
+    permissions: ['storage'],
+    action: { default_title: 'Saarathi' },
   },
 });

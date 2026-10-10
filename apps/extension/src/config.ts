@@ -30,3 +30,12 @@ export const BRIDGE_PORT_NAME = 'saarathi-bridge';
 /** Sent bridge → background to keep the MV3 service worker alive while the website is open. */
 export const KEEPALIVE = 'saarathi.keepalive';
 export const KEEPALIVE_MS = 20_000;
+
+/** Per-stage timeouts (ms). */
+export const TIMEOUTS = {
+  navigation: 15_000,
+  waitFor: 8_000,
+  pageFetch: 10_000,
+  cartVerify: 10_000,
+  search: 45_000,
+} as const;
