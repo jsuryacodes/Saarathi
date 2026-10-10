@@ -1,0 +1,172 @@
+/* Shared by both directions: reset, accessibility basics, theme switch. Tokens and composition live in
+   page.css (direction A) and instrument.css (direction B). */
+
+:root {
+  color-scheme: light dark;
+  /* Text size setting multiplies this (DESIGN.md "Text size"). Everything is in rem, so zoom reflows. */
+  font-size: calc(100% * var(--text-scale, 1));
+  -webkit-text-size-adjust: 100%;
+}
+:root[data-theme='light'] {
+  color-scheme: light;
+}
+:root[data-theme='dark'] {
+  color-scheme: dark;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-ui);
+  font-size: var(--step-body);
+  line-height: var(--lh-body);
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+}
+h1,
+h2,
+h3,
+p,
+ol,
+ul,
+dl,
+dd,
+figure {
+  margin: 0;
+}
+ol,
+ul {
+  padding: 0;
+  list-style: none;
+}
+button,
+input {
+  font: inherit;
+  color: inherit;
+}
+button {
+  cursor: pointer;
+}
+a {
+  color: inherit;
+  text-underline-offset: 0.2em;
+  text-decoration-thickness: 1px;
+}
+a:hover {
+  text-decoration-thickness: 2px;
+}
+table {
+  border-collapse: collapse;
+}
+[hidden] {
+  display: none !important;
+}
+
+/* Indic scripts stack vowel signs above and below: they need more line-height than Latin. */
+:lang(te),
+:lang(hi) {
+  line-height: var(--lh-indic);
+}
+
+:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 3px;
+}
+
+.vh {
+  position: absolute !important;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.skip {
+  position: absolute;
+  left: 1rem;
+  top: -10rem;
+  z-index: 10;
+  padding: 0.75rem 1rem;
+  background: var(--bg);
+  color: var(--ink);
+  border: 2px solid var(--ink);
+}
+.skip:focus {
+  top: 1rem;
+}
+
+kbd {
+  font-family: var(--font-ui);
+  font-size: 0.8em;
+  font-weight: 600;
+  padding: 0.05em 0.4em;
+  border: 1px solid currentColor;
+  border-radius: 0.25em;
+}
+
+/* Input level while listening: the real app sets --level (0–1) from an AnalyserNode. The prototype fakes it. */
+@keyframes fake-level {
+  0%,
+  100% {
+    transform: scaleX(0.18);
+  }
+  20% {
+    transform: scaleX(0.62);
+  }
+  35% {
+    transform: scaleX(0.4);
+  }
+  55% {
+    transform: scaleX(0.85);
+  }
+  75% {
+    transform: scaleX(0.3);
+  }
+}
+@keyframes pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+@keyframes arrive {
+  from {
+    opacity: 0;
+  }
+}
+
+/* Motion only carries meaning (level, progress), and none of it survives reduced motion. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* Prototype controls: not part of the design. */
+.proto {
+  margin-top: 6rem;
+  padding: 1rem clamp(1rem, 4vw, 3rem) 2rem;
+  border-top: 1px dashed var(--rule);
+  font:
+    0.875rem/1.6 ui-monospace,
+    monospace;
+  color: var(--ink-2);
+}
+.proto a[aria-current] {
+  color: var(--ink);
+  font-weight: 700;
+}
+.proto button {
+  font: inherit;
+  padding: 0.1rem 0.4rem;
+}

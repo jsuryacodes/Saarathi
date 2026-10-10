@@ -1,0 +1,631 @@
+/* Direction A, "Page": a typeset page. Serif captions (Tiro), a margin column for labels, one wide key
+   shaped like the Space bar it stands for. Vermilion appears only while the microphone is live. */
+@import '@fontsource/tiro-telugu';
+@import '@fontsource/tiro-telugu/latin-400-italic.css';
+@import '@fontsource/tiro-devanagari-hindi';
+@import '@fontsource-variable/noto-sans';
+@import '@fontsource-variable/noto-sans-telugu';
+@import '@fontsource-variable/noto-sans-devanagari';
+
+:root {
+  --bg: light-dark(#f7f4ec, #15140f);
+  --ink: light-dark(#1b1916, #eeeae1);
+  --ink-2: light-dark(#4a463f, #bdb7ab);
+  --rule: light-dark(#d5cfc3, #3b3830);
+  --accent: light-dark(#952c16, #ff8f6b);
+  --on-accent: light-dark(#ffffff, #15140f);
+  --focus: var(--ink);
+
+  --font-text: 'Tiro Telugu', 'Tiro Devanagari Hindi', Georgia, serif;
+  --font-ui: 'Noto Sans Variable', 'Noto Sans Telugu Variable', 'Noto Sans Devanagari Variable', sans-serif;
+
+  --step-caption: clamp(2.25rem, 1.45rem + 2.6vw, 3.75rem);
+  --step-display: clamp(1.75rem, 1.45rem + 1vw, 2.25rem);
+  --step-title: 1.625rem;
+  --step-lead: clamp(1.25rem, 1.1rem + 0.5vw, 1.5rem);
+  --step-body: 1.125rem;
+  --step-small: 1rem;
+  --step-label: 0.9375rem;
+  --lh-body: 1.6;
+  --lh-indic: 1.75;
+
+  --gutter: clamp(1rem, 4vw, 3.5rem);
+  --margin-col: 11rem;
+  --gap-col: clamp(1.5rem, 4vw, 4rem);
+  --radius: 0.375rem;
+}
+@media (prefers-contrast: more) {
+  :root {
+    --bg: light-dark(#ffffff, #000000);
+    --ink: light-dark(#000000, #ffffff);
+    --ink-2: light-dark(#1b1916, #eeeae1);
+    --rule: var(--ink-2);
+  }
+}
+
+/* ─── Frame ──────────────────────────────────────────────────────────────── */
+
+.bar,
+main {
+  max-width: 82rem;
+  margin-inline: auto;
+  padding-inline: var(--gutter);
+}
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.75rem 2rem;
+  padding-block: 1.25rem 1rem;
+  border-bottom: 1px solid var(--rule);
+}
+.mark {
+  display: flex;
+  align-items: baseline;
+  gap: 0.75rem;
+  font: 400 1.625rem/1.2 var(--font-text);
+}
+.mark-in {
+  font-size: 1.125rem;
+  color: var(--ink-2);
+}
+.status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.75rem;
+  font-size: var(--step-small);
+}
+.status .k {
+  color: var(--ink-2);
+}
+.status .v {
+  font-weight: 600;
+}
+@media (min-width: 64rem) {
+  .status {
+    margin-left: auto;
+  }
+}
+
+main {
+  display: grid;
+  grid-template-columns: [label] var(--margin-col) [text] minmax(0, 1fr);
+  column-gap: var(--gap-col);
+  row-gap: clamp(3rem, 6vw, 5rem);
+  padding-block: clamp(2.5rem, 6vw, 5rem) 4rem;
+}
+main > section,
+main > form {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: subgrid;
+  align-content: start;
+}
+main > section > *,
+main > form > * {
+  grid-column: text;
+}
+main > section > h2,
+main > form > label {
+  grid-column: label;
+}
+h2,
+.who,
+.typed > label,
+.turn h3 {
+  font: 600 var(--step-label) / 1.4 var(--font-ui);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--ink-2);
+  padding-top: 0.45rem;
+}
+
+/* ─── Keys and buttons ───────────────────────────────────────────────────── */
+
+.key,
+.btn {
+  border: 2px solid var(--ink);
+  border-bottom-width: 5px;
+  border-radius: var(--radius);
+  background: transparent;
+  font-weight: 600;
+  min-height: 2.75rem;
+  padding: 0.5rem 1.25rem;
+  transition: transform 80ms ease-out;
+}
+.btn {
+  border-bottom-width: 4px;
+  justify-self: start;
+}
+.key:hover,
+.btn:hover {
+  background: color-mix(in oklab, var(--ink) 7%, transparent);
+}
+.key:active,
+.btn:active {
+  transform: translateY(2px);
+  border-bottom-width: 2px;
+}
+
+/* ─── Start ──────────────────────────────────────────────────────────────── */
+
+.start .lede {
+  font: 400 var(--step-caption) / 1.2 var(--font-text);
+  max-width: 16em;
+  text-wrap: balance;
+}
+.key-start {
+  display: grid;
+  justify-items: start;
+  gap: 0.35rem;
+  width: 100%;
+  max-width: 36rem;
+  margin-top: 2.5rem;
+  padding: 1.5rem 2rem;
+  text-align: left;
+  background: var(--ink);
+  color: var(--bg);
+  border-color: var(--ink);
+}
+.key-start:hover {
+  background: color-mix(in oklab, var(--ink) 88%, var(--bg));
+}
+.key-start .start-en {
+  font-size: var(--step-display);
+}
+.key-start [lang] {
+  font-size: 1.25rem;
+  font-weight: 500;
+}
+.hint {
+  margin-top: 1rem;
+  color: var(--ink-2);
+}
+
+/* ─── The centre: caption, then the key ──────────────────────────────────── */
+
+.now .caption {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: subgrid;
+}
+.caption > * {
+  grid-column: text;
+}
+.caption > .who {
+  grid-column: label;
+  grid-row: 1 / span 3;
+}
+.line {
+  font: 400 var(--step-caption) / 1.2 var(--font-text);
+  max-width: 20em;
+  text-wrap: pretty;
+  animation: arrive 200ms ease-out;
+}
+.line:lang(te),
+.line:lang(hi) {
+  line-height: 1.5;
+}
+.line.prev {
+  color: var(--ink-2);
+}
+[data-state='confirming'] .line {
+  font-size: var(--step-display);
+}
+.line-en {
+  margin-top: 1rem;
+  max-width: 34em;
+  font: italic 400 var(--step-lead) / 1.45 var(--font-text);
+  color: var(--ink-2);
+}
+.chunk {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  margin-top: 1.5rem;
+  font-size: var(--step-small);
+  color: var(--ink-2);
+}
+.chunk i {
+  position: relative;
+  flex: 0 0 8rem;
+  height: 2px;
+  background: var(--rule);
+}
+.chunk i::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--ink);
+  transform-origin: left;
+  transform: scaleX(var(--p, 0));
+  transition: transform 300ms ease-out;
+}
+
+.control {
+  margin-top: clamp(2.5rem, 5vw, 3.5rem);
+}
+.talk {
+  display: grid;
+  justify-items: start;
+  gap: 0.2rem;
+  width: 100%;
+  max-width: 46rem;
+  min-height: 7.5rem;
+  padding: 1.25rem 1.75rem;
+  text-align: left;
+}
+.talk-state {
+  font-size: var(--step-display);
+  font-weight: 650;
+  line-height: 1.2;
+}
+.talk-sub {
+  font-weight: 400;
+  color: var(--ink-2);
+}
+/* Listening: the key is held down and lit. The only place the accent appears. */
+[data-state='listening'] .talk {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+  transform: translateY(3px);
+  border-bottom-width: 2px;
+}
+[data-state='listening'] .talk-sub {
+  color: var(--on-accent);
+}
+.meter {
+  max-width: 46rem;
+  height: 4px;
+  margin-top: 0.75rem;
+  visibility: hidden;
+}
+.meter span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transform-origin: left;
+  transform: scaleX(var(--level, 0.45));
+}
+[data-state='listening'] .meter {
+  visibility: visible;
+}
+[data-state='listening'] .meter span {
+  animation: fake-level 1.8s ease-in-out infinite;
+}
+
+.stages {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.75rem;
+  margin-top: 1.25rem;
+  color: var(--ink-2);
+}
+.stages li::before {
+  content: '○' / '';
+  margin-right: 0.5rem;
+}
+.stages li[data-done='true']::before {
+  content: '✓' / 'done: ';
+}
+.stages li[aria-current] {
+  color: var(--ink);
+  font-weight: 650;
+}
+.stages li[aria-current]::before {
+  content: '●' / 'now: ';
+  animation: pulse 1.4s ease-in-out infinite;
+}
+
+/* Confirm, hand-off and problem: a ruled block between caption and key, like a set-off passage. */
+.ask {
+  max-width: 46rem;
+  margin-top: 2.5rem;
+  padding-top: 1.5rem;
+  border-top: 3px solid var(--ink);
+  display: grid;
+  gap: 0.75rem;
+  justify-items: start;
+}
+.ask h3 {
+  font: 400 var(--step-display) / 1.25 var(--font-text);
+}
+.ask-item {
+  font: 400 clamp(1.5rem, 1.2rem + 1.2vw, 2.25rem) / 1.3 var(--font-text);
+}
+.ask-facts {
+  display: flex;
+  gap: 3rem;
+}
+.ask-facts dt {
+  font: 600 var(--step-label) / 1.4 var(--font-ui);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--ink-2);
+}
+.ask-facts dd {
+  font-size: 2rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.yn {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  margin-top: 0.5rem;
+}
+.yn .key {
+  min-width: 11rem;
+  min-height: 4.5rem;
+  font-size: 1.5rem;
+}
+.ask-note {
+  color: var(--ink-2);
+}
+[data-part='problem'] {
+  border-top-width: 6px;
+}
+[data-part='problem'] h3::before {
+  content: 'Problem: ';
+}
+[data-state='confirming'] .talk,
+[data-state='handoff'] .talk,
+[data-state='error'] .talk,
+[data-state='offline'] .talk {
+  min-height: 5rem;
+}
+
+/* ─── You can say ────────────────────────────────────────────────────────── */
+
+.say ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 2.25rem;
+}
+.phrase {
+  min-height: 2.75rem;
+  padding: 0.25rem 0;
+  border: 0;
+  background: none;
+  font: italic 400 var(--step-lead) / 1.4 var(--font-text);
+  text-decoration: underline 1px var(--ink-2);
+  text-underline-offset: 0.25em;
+}
+.phrase:hover {
+  text-decoration-thickness: 2px;
+}
+
+/* ─── Results ────────────────────────────────────────────────────────────── */
+
+.items {
+  border-top: 1px solid var(--rule);
+}
+.items li {
+  padding-block: 1.5rem;
+  border-bottom: 1px solid var(--rule);
+  display: grid;
+  gap: 0.35rem;
+  justify-items: start;
+}
+.items h3 {
+  position: relative;
+  font: 400 var(--step-title) / 1.3 var(--font-text);
+}
+/* Hanging figures in the margin, as in a numbered list in a book. */
+.items .n {
+  position: absolute;
+  right: calc(100% + 1.25rem);
+  font-size: 2.25rem;
+  line-height: 1.1;
+  color: var(--ink-2);
+}
+.facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.5rem;
+  font-variant-numeric: tabular-nums;
+}
+.facts .price {
+  font-size: 1.375rem;
+  font-weight: 650;
+}
+.why {
+  color: var(--ink-2);
+  max-width: 42em;
+}
+.items a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  font-weight: 600;
+}
+
+.table-wrap {
+  overflow-x: auto;
+}
+.table-wrap table {
+  width: 100%;
+  min-width: 34rem;
+  font-variant-numeric: tabular-nums;
+}
+.table-wrap caption {
+  text-align: left;
+  font: 400 var(--step-title) / 1.3 var(--font-text);
+  padding-bottom: 1rem;
+}
+.table-wrap th,
+.table-wrap td {
+  text-align: left;
+  vertical-align: top;
+  padding: 0.85rem 1.5rem 0.85rem 0;
+  border-bottom: 1px solid var(--rule);
+}
+.table-wrap thead th {
+  font: 400 1.375rem/1.3 var(--font-text);
+  border-bottom: 2px solid var(--ink);
+}
+.table-wrap thead td {
+  border-bottom: 2px solid var(--ink);
+}
+.table-wrap tbody th {
+  font: 600 var(--step-label) / 1.6 var(--font-ui);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--ink-2);
+}
+
+/* ─── Conversation: a transcript, not chat bubbles ───────────────────────── */
+
+.log {
+  display: grid;
+  gap: 1.5rem;
+}
+.turn {
+  display: grid;
+  grid-template-columns: 9rem minmax(0, 1fr);
+  column-gap: 1.5rem;
+}
+.turn > p {
+  grid-column: 2;
+}
+.turn h3 {
+  padding-top: 0.35rem;
+}
+.said {
+  font: 400 var(--step-lead) / 1.5 var(--font-text);
+  max-width: 34em;
+}
+.said-en {
+  margin-top: 0.25rem;
+  font: italic 400 1.0625rem/1.5 var(--font-text);
+  color: var(--ink-2);
+}
+@media (max-width: 40rem) {
+  .turn {
+    display: block;
+  }
+}
+
+/* ─── Type instead ───────────────────────────────────────────────────────── */
+
+.typed-row {
+  display: flex;
+  gap: 0.75rem;
+  max-width: 46rem;
+}
+.typed input {
+  flex: 1;
+  min-width: 0;
+  min-height: 3rem;
+  padding: 0.5rem 0.875rem;
+  border: 2px solid var(--ink-2);
+  border-radius: var(--radius);
+  background: var(--bg);
+}
+
+/* ─── Behind the scenes ──────────────────────────────────────────────────── */
+
+.disclose {
+  all: unset;
+  cursor: pointer;
+  display: inline-flex;
+  gap: 0.5rem;
+  align-items: center;
+  min-height: 2.75rem;
+  margin-top: -0.45rem;
+}
+.disclose::before {
+  content: '▸' / '';
+  transition: transform 150ms ease-out;
+}
+.disclose[aria-expanded='true']::before {
+  transform: rotate(90deg);
+}
+.disclose:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 3px;
+}
+#bts-body {
+  display: grid;
+  gap: 1.25rem;
+  justify-items: start;
+}
+#bts-body h3 {
+  font: 400 var(--step-lead) / 1.4 var(--font-text);
+}
+.timeline {
+  width: 100%;
+  max-width: 52rem;
+  font-variant-numeric: tabular-nums;
+}
+.timeline th,
+.timeline td {
+  text-align: left;
+  vertical-align: top;
+  padding: 0.6rem 1.25rem 0.6rem 0;
+  border-bottom: 1px solid var(--rule);
+}
+.timeline thead th {
+  font: 600 var(--step-label) / 1.4 var(--font-ui);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--ink-2);
+}
+.timeline tbody th {
+  font-weight: 600;
+}
+.timeline td:nth-child(2) {
+  min-width: 7rem;
+}
+.timeline td:nth-child(2)::after {
+  content: '';
+  display: block;
+  height: 3px;
+  margin-top: 0.35rem;
+  width: calc(var(--ms) / 6300 * 100%);
+  background: var(--ink-2);
+}
+.pairs {
+  display: grid;
+  gap: 0.75rem;
+  max-width: 52rem;
+}
+.pairs div {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  gap: 0.25rem 2rem;
+  padding-bottom: 0.75rem;
+  border-bottom: 1px solid var(--rule);
+}
+.pairs dt {
+  font: italic 400 1.125rem/1.5 var(--font-text);
+  color: var(--ink-2);
+}
+.pairs dd {
+  font: 400 1.25rem/1.6 var(--font-text);
+}
+
+/* Narrow: the margin folds away and labels sit above their content. */
+@media (max-width: 52rem) {
+  main {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  main > section,
+  main > form,
+  .now .caption {
+    display: block;
+  }
+  .items .n {
+    position: static;
+    margin-right: 0.5rem;
+    font-size: inherit;
+  }
+  main > section > h2,
+  .who,
+  .typed > label {
+    display: block;
+    margin-bottom: 0.75rem;
+    padding-top: 0;
+  }
+}
