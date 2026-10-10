@@ -77,7 +77,12 @@ A valid intent the current build doesn't implement yet gets `UNSUPPORTED_INTENT`
 
 **Every task ends with exactly one `task.result` or `task.error`.**
 
-`needs_user.kind`: `confirm_action` (yes/no, e.g. add to cart), `login_required`, `captcha`, `otp` (user acts in the Amazon tab, which the extension brings to the front; the task resumes by itself once they are done), `choose` (pick one of `options`, answer in `value`). Timeout → `task.error {code: "USER_TIMEOUT"}`; `confirmed: false` → `USER_DECLINED`.
+`needs_user.kind`: `confirm_action` (yes/no, e.g. add to cart), `login_required`, `captcha`, `otp` (user acts in the Amazon tab, which the extension brings to the front; the task resumes by itself once the page is gone, then focus returns to the website), `choose` (pick one of `options`, answer in `value`). Timeout → `task.error {code: "USER_TIMEOUT"}` (`LOGIN_REQUIRED` / `CAPTCHA` for the handoff kinds, after 3 minutes); `confirmed: false` → `USER_DECLINED`, for any kind. A `user_response` whose `requestId` doesn't match the pending question of that task is ignored; each question is answered at most once.
+
+### Timing
+
+- Long stages repeat their stage with the message `"Still working on it."` when nothing else has been said for 4 s (never while waiting for the user).
+- Each task has an overall limit, excluding time spent waiting for the user: search 45 s, product details 30 s, add to cart 45 s, cart 30 s. Exceeding it ends the task with `TIMEOUT` and the stage it was in.
 
 ### Stages
 

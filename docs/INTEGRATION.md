@@ -93,7 +93,7 @@ There is no buy or checkout intent, by design: Saarathi never places orders.
 
 ## 4. Voice behaviour
 
-- **Speak progress.** `progress.message` is short and speakable ("Searching Amazon."). The extension sends one at every stage change and at least every ~4 s, so the user never sits in silence. If a new progress arrives while you're still speaking the last one, skip to the newest rather than queueing.
+- **Speak progress.** `progress.message` is short and speakable ("Searching Amazon."). The extension sends one at every stage change and, during slow stages, `"Still working on it."` every ~4 s, so the user never sits in silence. If a new progress arrives while you're still speaking the last one, skip to the newest rather than queueing.
 - **Changing their mind is normal.** Just call `startTask` again: the extension cancels the running task (it ends with `CANCELLED`, reason `superseded`; stay quiet about that one) and starts the new one.
 - **"Stop" / "cancel"** → `task.cancel()`.
 - **Read results briefly.** Speak `result.summary` first. It ends with an offer like "Want me to read all five?". Then read `items[i].spokenTitle`, `price.display` and `reasons` on request.
@@ -103,13 +103,13 @@ There is no buy or checkout intent, by design: Saarathi never places orders.
 
 The task pauses until you answer with `task.respond(q.requestId, …)` or `q.timeoutMs` runs out (→ `USER_TIMEOUT`).
 
-| `kind`           | What to say                                                                                                           | How to answer                                  |
-| ---------------- | --------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------- |
-| `confirm_action` | Read `q.prompt` ("Add Samsung Galaxy S23 FE, ₹47,999, quantity 1, to your Amazon cart?") and wait for a clear yes/no. | `{ confirmed: true }` / `{ confirmed: false }` |
-| `login_required` | "Amazon wants you to sign in. I've opened the Amazon tab for you. I'll continue once you're signed in."               | Nothing: the task resumes by itself.           |
-| `captcha`        | "Amazon is showing a security check. I've opened the Amazon tab. A sighted helper may need to solve it."              | Nothing: resumes by itself.                    |
-| `otp`            | "Amazon sent you a one-time code. Please enter it in the Amazon tab I've opened."                                     | Nothing: resumes by itself.                    |
-| `choose`         | Read `q.prompt` and `q.options`.                                                                                      | `{ value: <one of q.options> }`                |
+| `kind`           | What to say                                                                                                                   | How to answer                                                                                                                           |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `confirm_action` | Read `q.prompt` ("Add Samsung Galaxy S23 FE, ₹47,999, quantity 1, to your Amazon cart?") and wait for a clear yes/no.         | `{ confirmed: true }` / `{ confirmed: false }`                                                                                          |
+| `login_required` | Read `q.prompt` ("Amazon wants you to sign in. I've opened the Amazon tab for you. I'll carry on once you're signed in.")     | Nothing: the task resumes by itself and focus comes back to your tab. If the user says they don't want to, send `{ confirmed: false }`. |
+| `captcha`        | Read `q.prompt` ("Amazon is showing a security check. I've opened the Amazon tab. A sighted helper may need to complete it.") | Same as above.                                                                                                                          |
+| `otp`            | Read `q.prompt` ("Amazon sent you a one-time code. Please type it into the Amazon tab I've opened.")                          | Same as above.                                                                                                                          |
+| `choose`         | Read `q.prompt` and `q.options`.                                                                                              | `{ value: <one of q.options> }`                                                                                                         |
 
 Only ever send `confirmed: true` after the user clearly said yes to that exact prompt.
 

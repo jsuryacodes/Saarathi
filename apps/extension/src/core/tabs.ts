@@ -1,7 +1,11 @@
 import { browser } from 'wxt/browser';
 import { TIMEOUTS } from '../config';
+import type { PageKind } from '../adapters/amazon/detect';
+import { TaskError } from './events';
+import type { HandoffTab } from './handoff';
 import { log } from './logger';
-import type { ContentRequest, Pong } from './messages';
+import type { ContentError, ContentRequest, Pong } from './messages';
+import { assertSafeUrl } from './safety';
 import { waitFor } from './wait';
 
 // One reusable "agent tab" on Amazon per browser session. Its id survives service-worker restarts.
@@ -29,8 +33,29 @@ export async function initAgentTab(onChange: () => void): Promise<void> {
 /** Send a request to the content script in `tabId`. Rejects if nobody answers or it reports an error. */
 export async function sendToTab<T>(tabId: number, req: ContentRequest): Promise<T> {
   const res: unknown = await browser.tabs.sendMessage(tabId, req);
-  if (res && typeof res === 'object' && 'error' in res) throw new Error(String(res.error));
+  if (res && typeof res === 'object' && 'error' in res) {
+    const { error, code } = res as ContentError;
+    throw code ? new TaskError(code, error) : new Error(error);
+  }
   return res as T;
+}
+
+/** Bring a tab and its window to the front. */
+async function focusTab(tabId: number): Promise<void> {
+  const tab = await browser.tabs.update(tabId, { active: true });
+  if (tab?.windowId !== undefined) await browser.windows.update(tab.windowId, { focused: true });
+}
+
+/** The agent tab as seen by a sign-in/CAPTCHA handoff; focus goes back to the website afterwards. */
+export function agentTabHandoff(tabId: number, ownerTabId?: number): HandoffTab {
+  return {
+    focus: () => focusTab(tabId),
+    check: async () =>
+      (await sendToTab<{ kind: PageKind }>(tabId, { cmd: 'detect' }).catch(() => undefined))?.kind,
+    restore: async () => {
+      if (ownerTabId !== undefined) await focusTab(ownerTabId);
+    },
+  };
 }
 
 const ping = (tabId: number) => sendToTab<Pong>(tabId, { cmd: 'ping' }).catch(() => undefined);
@@ -40,6 +65,7 @@ const ping = (tabId: number) => sendToTab<Pong>(tabId, { cmd: 'ping' }).catch(()
  * The tab is created in the background (`active: false`) so the website keeps focus and keeps talking.
  */
 export async function openInAgentTab(url: string, signal: AbortSignal): Promise<number> {
+  assertSafeUrl(url); // never navigate to checkout or sign-in
   let tabId = agentTabId;
   const before = tabId === undefined ? undefined : await ping(tabId);
   if (tabId !== undefined) {
