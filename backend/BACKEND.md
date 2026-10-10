@@ -253,8 +253,8 @@ The backend emits commands in **exactly** the shape `packages/protocol` accepts.
 | ----------------- | ------------------- | ----------------------------------------------------------------------- | ------------------------------ |
 | search            | `commands`          | `search_product {query, minPrice?, maxPrice?, minRating?, brand?, sort?}` | ✅ exists, names aligned       |
 | product_details   | `commands`          | `get_product_details {asin}`                                            | ✅ exists                      |
-| reviews           | `commands` / reply  | `get_reviews {asin}`                                                    | 🔨 Phase 2: until the extension lists it in `capabilities`, the backend says "I cannot read reviews yet" |
-| similar           | `commands` / reply  | `get_similar {asin}`                                                    | 🔨 Phase 2: same as above      |
+| reviews           | `commands`          | `get_reviews {asin}`                                                    | ✅ extension PR #11; an older extension without it in `capabilities` gets "I cannot read reviews yet" |
+| similar           | `commands`          | `get_similar {asin}`                                                    | ✅ extension PR #11; the result's `data.base` is used as the base product |
 | compare           | `commands` (2–3×)   | `get_product_details {asin}`                                            | ✅                             |
 | add_to_cart       | `reply` (question)  | none yet: held by the gate                                              | n/a                            |
 | confirm           | `commands`          | `add_to_cart {asin, quantity?}`                                         | ✅ exists                      |
@@ -398,7 +398,7 @@ Copy `.env.example` to `.env`. **Never commit `.env`** (ignored by both `backend
 | `TTS_TIMEOUT_S`, `TTS_PARALLEL`, `MT_PARALLEL`                                       |          | `30`, `1`, `3` (see §6)                                     |
 | `LLM_SEARCH_REPLY`                                                                   |          | `false` (see §3)                                            |
 | `CORS_ORIGINS`                                                                       |          | `http://localhost:5173,http://localhost:5174,http://localhost:5176` |
-| `EXTENSION_CAPABILITIES`                                                             |          | `search_product,get_product_details,add_to_cart,get_cart`   |
+| `EXTENSION_CAPABILITIES`                                                             |          | `search_product,get_product_details,add_to_cart,get_cart,get_reviews,get_similar` (used only when the web app sends none) |
 | `IMAGE_HOSTS`                                                                        |          | Amazon image CDN hosts                                      |
 
 Keys are `SecretStr` in `config.py`, so they never appear in logs or `repr()`. Before every push run `git grep -nE "nvapi-[A-Za-z0-9_-]{20,}|eyJhbGci[A-Za-z0-9_.-]{20,}"`: it must return nothing. Rotate any key that was ever pasted into a chat.
@@ -446,6 +446,7 @@ Add a line for every change: date, who, what, and any contract change.
 | 2026-10-11 | backend | Put the team's 9 sandbox model IDs in `backend/.env` (keys left for a human to paste). Added optional per-model Bhashini tokens (`<MODEL>_TOKEN`). NVIDIA client now sends `reasoning_budget` top-level, matching NVIDIA's sample. Added `backend/CLAUDE.md` with the documentation rules. 27 offline tests. |
 | 2026-10-11 | backend | **First live run** (keys pasted by a human; smoke test all OK: MT te/hi, TTS te/hi/en, ASR te/hi/en, NVIDIA). Fixes from what the live run showed: thinking **off** by default (understand 18 s → 4.5 s); search reply from a code template (32 s → instant); `services/numbers.py` budget parser (the LLM missed Telugu "under 15 thousand"); TTS one at a time with a 30 s timeout; **contract:** `tts` mode (`first`/`all`/`none`, default `first`) on `/api/respond`, `/api/understand`, `/api/speak`, and chunk fields `tts_lang`, `audio_pending`; MT one sentence per call (Telugu MT reordered sentences); spoken wording "products" and "shopping cart" (MT turned them into cricket matches and a car). Keys are cleaned of pasted quotes and a `Bearer ` prefix (the NVIDIA 401 "Invalid JWT serialization"). Smoke test feeds TTS audio back into ASR when no clip is given. 32 offline tests. Live Telugu turn: understand 4.5 s, reply audible after 3.2 s. |
 | 2026-10-11 | voice   | **Live voice loop** (`packages/voice-client`, `apps/voice`). Backend changes the live run asked for: `GET /audio/<lang>/<key>.wav` serves `baked_audio/`; LLM retries 503/429 up to 4 times (`LLM_ATTEMPTS`), Bhashini still once; MT calls are hedged after 1.5 s and chunk 1's TTS overlaps the remaining MT (Hindi search reply 13 s → 4 s); spoken search answer is shorter ("Here are the best 5 of 19 products." and "…, 4.2 stars, 2646 reviews." per option; the display keeps the long form); CORS default adds `http://localhost:5176`; the spoken budget (numbers.py) now wins over the LLM's, min == max keeps the ceiling, and `sort` is dropped for `relevance` or `rating` + `minRating`. No request/response shape changes. 41 offline tests. |
+| 2026-10-11 | ext     | **Reviews and similar** switched on: default `EXTENSION_CAPABILITIES` adds `get_reviews,get_similar`; `similar` uses the result's `data.base` when no product was read out yet; `REVIEWS_SYSTEM` now explains the `aspects` counts ("828 of 1,122 positive") and to trust them over single reviews. No request/response shape changes. 44 offline tests. |
 | 2026-10-11 | backend | Baked all 21 fixed prompts (7 × te/hi/en, 22.05 kHz mono, 2–10 s) into `backend/baked_audio/` (git-ignored; re-run `python -m scripts.bake_prompts` to regenerate). |
 
 ## 10. Known gaps and things to verify
@@ -458,5 +459,5 @@ Add a line for every change: date, who, what, and any contract change.
 - [ ] Telugu TTS is the slowest step (2–10 s per chunk). Ideas: shorter sentences, fewer options per turn (`mode.ageing` gives 3), cache repeated phrases.
 - [ ] Get a native speaker to proof-read the Telugu and Hindi lines in `fixed_prompts.py`.
 - [ ] Check whether the Telugu and Hindi TTS read digits ("1299") well. If not, spell numbers out before MT.
-- [ ] Extension `get_reviews` / `get_similar` (Phase 2). When they ship, add them to `EXTENSION_CAPABILITIES` (or send `capabilities` from `hello_ack`) and add their shapes to `packages/protocol`.
+- [x] Extension `get_reviews` / `get_similar` shipped (PR #11): shapes in `packages/protocol` (`ReviewsResult`, `SimilarResult`), default `EXTENSION_CAPABILITIES` includes them.
 - [ ] Sessions are in memory: restarting the server forgets them. That's fine for the demo.

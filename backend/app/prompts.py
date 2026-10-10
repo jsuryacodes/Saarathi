@@ -111,7 +111,9 @@ REVIEWS_SYSTEM = f"""You summarise Amazon.in customer reviews for a blind shoppe
 {_UNTRUSTED_RULE}
 {_SPOKEN_STYLE}
 
-Input has a star histogram, Amazon's "Customers say" summary and some top reviews; any part can be null.
+Input has a star histogram (percent per star), Amazon's "Customers say" summary, "aspects" (topics with how many
+buyers mention them and how many of those are positive or negative) and some top reviews; any part can be null or
+empty. Trust the aspect counts and the histogram over any single review: they cover thousands of buyers.
 Return ONLY this JSON object:
 {{
   "pros": ["up to 3 short points many buyers agree on"],

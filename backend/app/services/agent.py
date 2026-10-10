@@ -7,8 +7,8 @@ Two rules live here in code, not in a prompt:
 
 Extension commands match packages/protocol exactly (its intents are strict objects, so an unknown key or a null
 is a BAD_REQUEST): search_product {query, minPrice?, maxPrice?, minRating?, brand?, sort?},
-get_product_details {asin}, add_to_cart {asin, quantity?}, get_cart {}. get_reviews / get_similar are planned
-(Phase 2) and only sent when the extension lists them in its capabilities.
+get_product_details {asin}, add_to_cart {asin, quantity?}, get_cart {}, get_reviews {asin}, get_similar {asin}.
+get_reviews / get_similar are only sent when the extension lists them in its capabilities (older builds don't).
 """
 
 import asyncio
@@ -576,7 +576,10 @@ async def _respond_similar(session, data, log):
     if not candidates:
         return ["I could not find similar products."], Display()
     try:
-        picks, entry = await analyze.similar(session.last_product or {}, candidates)
+        # The extension's get_similar result carries its base product, so "similar to the second one" works
+        # straight after a search, when no product has been read out yet.
+        base = data.get("base") if isinstance(data, dict) and isinstance(data.get("base"), dict) else None
+        picks, entry = await analyze.similar(base or session.last_product or {}, candidates)
         log.append(entry)
     except UpstreamError as e:
         log.append(LogEntry(stage="llm_similar", ms=0, detail=f"failed: {e.message}"))
