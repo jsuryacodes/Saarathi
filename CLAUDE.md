@@ -1,8 +1,8 @@
 # Saarathi — notes for Claude Code
 
-Saarathi is a voice-first shopping/browsing assistant for blind and low-vision users. The website (`apps/web`, teammate's React app) talks and listens; the Chrome extension (`apps/extension`) silently does the browsing on Amazon.in and returns structured JSON.
+Saarathi is a voice-first shopping/browsing assistant for blind and low-vision users. The website (`apps/web`, React) talks and listens; the Chrome extension (`apps/extension`) silently does the browsing on Amazon.in and returns structured JSON.
 
-Full brief: `docs/BUILD_PLAN.md`. Contract: `docs/PROTOCOL.md`.
+Full brief: `docs/BUILD_PLAN.md`. Contract: `docs/PROTOCOL.md`. Website design: `apps/web/DESIGN.md`.
 
 ## Repo map
 
@@ -12,19 +12,21 @@ Full brief: `docs/BUILD_PLAN.md`. Contract: `docs/PROTOCOL.md`.
 - `apps/test-console` — Vite page on `localhost:5174` that drives the extension.
 - `packages/voice-client` — `@saarathi/voice-client`: mic + Silero VAD + the backend/extension turn loop + spoken replies (`docs/VOICE.md`). Framework-free, so `apps/web` can use it.
 - `apps/voice` — accessible voice page on `localhost:5176` built on voice-client.
-- `apps/web` — **owned by teammate. Never edit.**
+- `apps/web` — `@saarathi/web`, the voice website (React + Vite + TypeScript, port 5173; built milestone by milestone, `web/<nn>-<slug>` PRs). Design spec and every screen state: `apps/web/DESIGN.md`. W1 holds only a static design prototype (`prototype/`).
 - `backend/` — Python FastAPI: Bhashini (ASR/MT/TTS/OCR) + NVIDIA Nemotron, holds all API keys. Reference: `backend/BACKEND.md` (update its changelog with every backend change). Commands, from `backend/` with its `.venv`: `python -m pytest`, `uvicorn app.main:app --reload --port 8000`. Commands it emits must match `packages/protocol` exactly (strict intents: no unknown keys, no nulls). Keys only in `backend/.env`.
 
 ## Commands
 
 `pnpm install` · `pnpm test` · `pnpm typecheck` · `pnpm lint` · `pnpm build` · `pnpm format` · `pnpm smoke` (optional live check; see README)
 
+Website: `pnpm --filter @saarathi/web proto` (design prototype on http://localhost:5173) · `pnpm --filter @saarathi/web proto:shots` (screenshots of every state at 1440/1024/390 px, light/dark, 200% zoom, plus axe; uses the installed Chrome)
+
 All four of typecheck, lint, test, build must pass before every PR.
 
 ## Rules
 
 - The protocol package is the source of truth: change it first, then update `docs/PROTOCOL.md` and `docs/INTEGRATION.md`.
-- Never edit `apps/web/` (owned by teammate).
+- `apps/web/` (no longer off-limits): follow `apps/web/DESIGN.md`. It talks to the extension only through `@saarathi/extension-client` and to the backend only with `fetch` to `VITE_BACKEND_URL`. No API keys or secrets in `apps/web` or any `VITE_` variable. Fonts self-hosted, no CDNs, no analytics. Screenshots + axe (0 violations) for every UI change.
 - All Amazon selectors live in `adapters/amazon/selectors.ts`, each field with an ordered fallback list. No Amazon logic outside `adapters/amazon/`.
 - All clicks go through `guardClick` in `core/safety.ts`. `.click()`, `.submit()`, `.requestSubmit()` or synthetic mouse events anywhere else fail lint and a test. Every navigation and fetch goes through the URL guard (`assertSafeUrl` / `isBlockedUrl`). The blocklist also covers Amazon's newer sign-in path `/ax/claim`.
 - Sign-in / OTP / CAPTCHA pages are handed to the user (`core/handoff.ts`): ask, focus the Amazon tab, watch until the page is gone, resume. Never fill them in.
@@ -43,8 +45,8 @@ All four of typecheck, lint, test, build must pass before every PR.
 
 ## PR workflow
 
-- One PR per milestone (`docs/BUILD_PLAN.md` §9), branch `ext/<nn>-<slug>` from an up-to-date `main`. Only PR #0 was a direct push to `main`.
+- One PR per milestone (`docs/BUILD_PLAN.md` §9), branch `ext/<nn>-<slug>` (`web/<nn>-<slug>` for `apps/web`) from an up-to-date `main`. Only PR #0 was a direct push to `main`.
 - Conventional commits, small logical commits.
-- PR description: **What**, **Why**, **How to test manually** (exact steps), **Protocol changes**, **Follow-ups / known gaps**, and **Deviations from plan** when the brief was wrong in practice.
+- PR description: **What**, **Why**, **How to test manually** (exact steps), **Protocol changes**, **Follow-ups / known gaps**, and **Deviations from plan** when the brief was wrong in practice. Website PRs also have **Screenshots** and **Skills used**.
 - After opening a PR, stop and wait for "merged", then `git checkout main && git pull`. Never force-push `main`.
 - No Co-Authored-By or "Generated with" trailers.

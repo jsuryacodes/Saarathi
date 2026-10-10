@@ -1,0 +1,720 @@
+/* Direction B, "Instrument": a well-made radio. One type family across all three scripts (Anek), a faceplate
+   holding a square key, a segmented level meter and the readout. Amber lights up only while listening. */
+@import '@fontsource-variable/anek-latin/wdth.css';
+@import '@fontsource-variable/anek-telugu/wdth.css';
+@import '@fontsource-variable/anek-devanagari/wdth.css';
+
+:root {
+  --bg: light-dark(#eae7e0, #141412);
+  --face: light-dark(#f6f4ef, #1e1d1a);
+  --ink: light-dark(#1a1917, #f0ede5);
+  --ink-2: light-dark(#4a4740, #b8b3a8);
+  --rule: light-dark(#c9c4b8, #3a3832);
+  --accent: light-dark(#f2a23a, #ffb547);
+  --accent-ink: light-dark(#7a4a00, #ffb547);
+  --on-accent: light-dark(#1a1917, #141412);
+  --focus: var(--ink);
+
+  --font-ui: 'Anek Latin Variable', 'Anek Telugu Variable', 'Anek Devanagari Variable', sans-serif;
+
+  --step-caption: clamp(2.25rem, 1.35rem + 2.8vw, 4rem);
+  --step-display: clamp(1.625rem, 1.35rem + 1vw, 2.25rem);
+  --step-title: 1.5rem;
+  --step-lead: clamp(1.25rem, 1.1rem + 0.5vw, 1.5rem);
+  --step-body: 1.1875rem;
+  --step-small: 1.0625rem;
+  --step-label: 0.9375rem;
+  --lh-body: 1.55;
+  --lh-indic: 1.7;
+
+  --gutter: clamp(1rem, 3.5vw, 3rem);
+  --radius: 0.625rem;
+}
+@media (prefers-contrast: more) {
+  :root {
+    --bg: light-dark(#ffffff, #000000);
+    --face: light-dark(#ffffff, #000000);
+    --ink: light-dark(#000000, #ffffff);
+    --ink-2: light-dark(#1a1917, #f0ede5);
+    --rule: var(--ink-2);
+  }
+}
+
+/* Engraved labels: wide, upper-case, small. */
+h2,
+.who,
+.typed > label,
+.turn h3,
+.ask-facts dt,
+.status .k,
+.table-wrap tbody th,
+.timeline thead th {
+  font: 650 var(--step-label) / 1.4 var(--font-ui);
+  font-stretch: 125%;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--ink-2);
+}
+
+/* ─── Frame ──────────────────────────────────────────────────────────────── */
+
+.bar,
+main {
+  max-width: 92rem;
+  margin-inline: auto;
+  padding-inline: var(--gutter);
+}
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem 2rem;
+  padding-block: 1rem;
+}
+.mark {
+  display: flex;
+  align-items: baseline;
+  gap: 0.75rem;
+  font-weight: 750;
+  font-stretch: 125%;
+  font-size: 1.25rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+.mark-in {
+  font-weight: 500;
+  font-size: 1.125rem;
+  letter-spacing: 0;
+  color: var(--ink-2);
+}
+.status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0;
+}
+.status li {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  padding-right: 1.25rem;
+}
+.status .k {
+  font-size: 0.875rem;
+}
+.status .v {
+  font-weight: 600;
+}
+.status [data-slot='ext']::before {
+  content: '■' / '';
+  margin-right: 0.35rem;
+}
+[data-state='error'] .status [data-slot='ext']::before {
+  content: '□' / '';
+}
+@media (min-width: 64rem) {
+  .status {
+    margin-left: auto;
+  }
+  /* Separators only on one line: on a wrapped line they would start the row. */
+  .status li + li {
+    padding-left: 1rem;
+    border-left: 1px solid var(--rule);
+  }
+}
+
+main {
+  display: grid;
+  grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+  grid-template-areas:
+    'start start'
+    'now now'
+    'say say'
+    'results conv'
+    'results typed'
+    'panel panel';
+  align-items: start;
+  /* The type-in row takes the slack, so it sits right under the conversation. */
+  grid-template-rows: auto auto auto auto 1fr auto;
+  gap: 2.5rem clamp(1.5rem, 4vw, 4rem);
+  padding-block: 0.5rem 4rem;
+}
+.start {
+  grid-area: start;
+}
+.now {
+  grid-area: now;
+}
+.say {
+  grid-area: say;
+}
+.results {
+  grid-area: results;
+}
+.conv {
+  grid-area: conv;
+}
+.typed {
+  grid-area: typed;
+}
+.bts {
+  grid-area: panel;
+}
+[data-state='working'] main {
+  grid-template-rows: auto;
+  grid-template-areas:
+    'now now'
+    'conv typed'
+    'panel panel';
+}
+[data-state='greeting'] main {
+  grid-template-rows: auto;
+  grid-template-areas:
+    'now now'
+    'say typed'
+    'panel panel';
+}
+@media (max-width: 64rem) {
+  main,
+  [data-state='working'] main,
+  [data-state='greeting'] main {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto;
+    grid-template-areas: 'start' 'now' 'say' 'results' 'conv' 'typed' 'panel';
+  }
+}
+main > section > h2,
+.typed > label {
+  display: block;
+  margin-bottom: 0.875rem;
+}
+
+/* ─── Keys and buttons: raised on the faceplate ──────────────────────────── */
+
+.key,
+.btn {
+  border: 2px solid var(--ink-2);
+  border-radius: var(--radius);
+  background: var(--face);
+  font-weight: 650;
+  min-height: 2.75rem;
+  padding: 0.5rem 1.25rem;
+  transition: transform 80ms ease-out;
+}
+.btn {
+  justify-self: start;
+}
+.key:hover,
+.btn:hover {
+  border-color: var(--ink);
+}
+.key:active,
+.btn:active {
+  transform: translateY(1px);
+}
+
+/* ─── Start ──────────────────────────────────────────────────────────────── */
+
+.start {
+  background: var(--face);
+  border: 1px solid var(--rule);
+  border-radius: 1rem;
+  padding: clamp(1.5rem, 4vw, 3rem);
+}
+.start .lede {
+  font-size: var(--step-caption);
+  font-weight: 500;
+  font-stretch: 87.5%;
+  line-height: 1.15;
+  max-width: 16em;
+  text-wrap: balance;
+}
+.key-start {
+  display: grid;
+  justify-items: start;
+  gap: 0.25rem;
+  width: 100%;
+  max-width: 34rem;
+  margin-top: 2.5rem;
+  padding: 1.5rem 1.75rem;
+  text-align: left;
+  background: var(--ink);
+  color: var(--bg);
+  border-color: var(--ink);
+}
+.key-start .start-en {
+  font-size: var(--step-display);
+  font-stretch: 112.5%;
+}
+.key-start [lang] {
+  font-size: 1.25rem;
+  font-weight: 500;
+}
+.hint {
+  margin-top: 1rem;
+  color: var(--ink-2);
+}
+
+/* ─── The faceplate ──────────────────────────────────────────────────────── */
+
+.now {
+  display: grid;
+  grid-template-columns: minmax(15rem, 22rem) minmax(0, 1fr);
+  grid-template-areas:
+    'control caption'
+    'control ask';
+  align-items: start;
+  gap: 1.5rem clamp(1.5rem, 4vw, 3.5rem);
+  padding: clamp(1.25rem, 3vw, 2.5rem);
+  background: var(--face);
+  border: 1px solid var(--rule);
+  border-radius: 1rem;
+}
+.caption {
+  grid-area: caption;
+}
+.ask {
+  grid-area: ask;
+}
+.control {
+  grid-area: control;
+}
+@media (max-width: 48rem) {
+  .now {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: 'caption' 'ask' 'control';
+  }
+}
+
+.who {
+  margin-bottom: 0.5rem;
+}
+.line {
+  font-size: var(--step-caption);
+  font-weight: 500;
+  font-stretch: 87.5%;
+  line-height: 1.15;
+  max-width: 22em;
+  text-wrap: pretty;
+  animation: arrive 200ms ease-out;
+}
+.line:lang(te),
+.line:lang(hi) {
+  line-height: 1.42;
+}
+.line.prev {
+  color: var(--ink-2);
+}
+[data-state='confirming'] .line {
+  font-size: var(--step-display);
+}
+.line-en {
+  margin-top: 1rem;
+  max-width: 38em;
+  font-size: var(--step-lead);
+  line-height: 1.45;
+  color: var(--ink-2);
+}
+.chunk {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  margin-top: 1.5rem;
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
+.chunk i {
+  position: relative;
+  flex: 0 0 10rem;
+  height: 0.5rem;
+  border: 1px solid var(--ink-2);
+  border-radius: 2px;
+}
+.chunk i::after {
+  content: '';
+  position: absolute;
+  inset: 1px;
+  background: var(--ink);
+  transform-origin: left;
+  transform: scaleX(var(--p, 0));
+  transition: transform 300ms ease-out;
+}
+
+.talk {
+  position: relative;
+  display: grid;
+  align-content: end;
+  justify-items: start;
+  gap: 0.25rem;
+  width: 100%;
+  aspect-ratio: 5 / 4;
+  padding: 3.75rem 1.5rem 1.25rem;
+  text-align: left;
+  background: var(--bg);
+  border-radius: 0.875rem;
+}
+.talk::before {
+  content: 'Space' / '';
+  position: absolute;
+  top: 1.1rem;
+  left: 1.5rem;
+  font: 650 0.875rem/1 var(--font-ui);
+  font-stretch: 125%;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  padding: 0.35rem 0.5rem;
+  border: 1px solid currentColor;
+  border-radius: 0.3rem;
+}
+.talk-state {
+  font-size: var(--step-display);
+  font-weight: 650;
+  line-height: 1.15;
+}
+.talk-sub {
+  font-weight: 450;
+  color: var(--ink-2);
+}
+[data-state='listening'] .talk {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+}
+[data-state='listening'] .talk-sub {
+  color: var(--on-accent);
+}
+@media (max-width: 48rem) {
+  .talk {
+    aspect-ratio: auto;
+    min-height: 9rem;
+  }
+}
+
+/* 24-segment level meter. Unlit at rest, amber while listening. */
+.meter {
+  position: relative;
+  height: 1.125rem;
+  margin-top: 1rem;
+  background: var(--rule);
+  overflow: hidden;
+}
+.meter span {
+  position: absolute;
+  inset: 0;
+  background: var(--accent-ink);
+  transform-origin: left;
+  transform: scaleX(0);
+}
+.meter::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(
+    90deg,
+    transparent 0 calc((100% - 69px) / 24),
+    var(--face) 0 calc((100% - 69px) / 24 + 3px)
+  );
+}
+[data-state='listening'] .meter span {
+  transform: scaleX(var(--level, 0.45));
+  animation: fake-level 1.8s ease-in-out infinite;
+}
+
+.stages {
+  display: grid;
+  gap: 0.35rem;
+  margin-top: 1.25rem;
+  color: var(--ink-2);
+}
+.stages li::before {
+  content: '○' / '';
+  display: inline-block;
+  width: 1.5rem;
+}
+.stages li[data-done='true']::before {
+  content: '✓' / 'done: ';
+}
+.stages li[aria-current] {
+  color: var(--ink);
+  font-weight: 650;
+}
+.stages li[aria-current]::before {
+  content: '▸' / 'now: ';
+  animation: pulse 1.4s ease-in-out infinite;
+}
+
+/* Confirm, hand-off and problem: a readout under the caption. */
+.ask {
+  display: grid;
+  gap: 0.75rem;
+  justify-items: start;
+  padding-top: 1.25rem;
+  border-top: 2px solid var(--ink);
+}
+.ask h3 {
+  font-size: var(--step-display);
+  font-weight: 650;
+  line-height: 1.2;
+}
+.ask-item {
+  font-size: clamp(1.5rem, 1.2rem + 1.1vw, 2.125rem);
+  font-weight: 500;
+  font-stretch: 87.5%;
+  line-height: 1.25;
+}
+.ask-facts {
+  display: flex;
+  gap: 1rem;
+}
+.ask-facts div {
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--ink-2);
+  border-radius: 0.5rem;
+  min-width: 9rem;
+}
+.ask-facts dd {
+  font-size: 2rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.yn {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  margin-top: 0.5rem;
+}
+.yn .key {
+  min-width: 11rem;
+  min-height: 4.5rem;
+  font-size: 1.5rem;
+  background: var(--bg);
+}
+.ask-note {
+  color: var(--ink-2);
+}
+[data-part='problem'] {
+  border-top-width: 6px;
+}
+[data-part='problem'] h3::before {
+  content: 'Problem: ';
+}
+[data-state='confirming'] .talk,
+[data-state='handoff'] .talk,
+[data-state='error'] .talk,
+[data-state='offline'] .talk {
+  aspect-ratio: auto;
+  min-height: 9rem;
+}
+
+/* ─── You can say: preset buttons ────────────────────────────────────────── */
+
+.say ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+.phrase {
+  min-height: 2.75rem;
+  padding: 0.5rem 1rem;
+  border: 1.5px solid var(--ink-2);
+  border-radius: 0.5rem;
+  background: var(--face);
+  font-size: var(--step-small);
+  font-weight: 500;
+}
+.phrase:hover {
+  border-color: var(--ink);
+}
+
+/* ─── Results: a readout ─────────────────────────────────────────────────── */
+
+.items li {
+  position: relative;
+  display: grid;
+  gap: 0.3rem;
+  justify-items: start;
+  padding: 1.25rem 0 1.25rem 3.75rem;
+  border-top: 1px solid var(--rule);
+}
+.items li:last-child {
+  border-bottom: 1px solid var(--rule);
+}
+.items h3 {
+  font-size: var(--step-title);
+  font-weight: 600;
+  line-height: 1.3;
+}
+.items .n {
+  position: absolute;
+  left: 0;
+  top: 0.85rem;
+  font-size: 2.75rem;
+  font-weight: 300;
+  font-stretch: 75%;
+  line-height: 1;
+  color: var(--ink-2);
+}
+.facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 1.25rem;
+  font-variant-numeric: tabular-nums;
+}
+.facts .price {
+  font-size: 1.5rem;
+  font-weight: 650;
+}
+.why {
+  color: var(--ink-2);
+}
+.items a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  font-weight: 600;
+}
+
+.table-wrap {
+  overflow-x: auto;
+}
+.table-wrap table {
+  width: 100%;
+  min-width: 32rem;
+  font-variant-numeric: tabular-nums;
+}
+.table-wrap caption {
+  text-align: left;
+  font-size: var(--step-title);
+  font-weight: 600;
+  padding-bottom: 0.875rem;
+}
+.table-wrap th,
+.table-wrap td {
+  text-align: left;
+  vertical-align: top;
+  padding: 0.75rem 1.25rem 0.75rem 0;
+  border-bottom: 1px solid var(--rule);
+}
+.table-wrap thead th {
+  font-size: 1.25rem;
+  font-weight: 650;
+}
+.table-wrap thead :is(th, td) {
+  border-bottom: 2px solid var(--ink);
+}
+
+/* ─── Conversation ───────────────────────────────────────────────────────── */
+
+.log {
+  display: grid;
+}
+.turn {
+  padding-block: 1rem;
+  border-top: 1px solid var(--rule);
+}
+.turn h3 {
+  margin-bottom: 0.25rem;
+}
+.said {
+  font-size: var(--step-lead);
+  line-height: 1.45;
+}
+.said-en {
+  margin-top: 0.25rem;
+  color: var(--ink-2);
+}
+
+/* ─── Type instead ───────────────────────────────────────────────────────── */
+
+.typed-row {
+  display: flex;
+  gap: 0.75rem;
+}
+.typed input {
+  flex: 1;
+  min-width: 0;
+  min-height: 3rem;
+  padding: 0.5rem 0.875rem;
+  border: 2px solid var(--ink-2);
+  border-radius: 0.5rem;
+  background: var(--face);
+}
+
+/* ─── Behind the scenes ──────────────────────────────────────────────────── */
+
+.bts {
+  border-top: 1px solid var(--rule);
+  padding-top: 1rem;
+}
+.disclose {
+  all: unset;
+  cursor: pointer;
+  display: inline-flex;
+  gap: 0.5rem;
+  align-items: center;
+  min-height: 2.75rem;
+}
+.disclose::before {
+  content: '▸' / '';
+  transition: transform 150ms ease-out;
+}
+.disclose[aria-expanded='true']::before {
+  transform: rotate(90deg);
+}
+.disclose:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 3px;
+}
+#bts-body {
+  display: grid;
+  gap: 1.25rem;
+  justify-items: start;
+}
+#bts-body h3 {
+  font-size: var(--step-lead);
+  font-weight: 600;
+}
+.timeline {
+  width: 100%;
+  max-width: 60rem;
+  font-variant-numeric: tabular-nums;
+}
+.timeline th,
+.timeline td {
+  text-align: left;
+  vertical-align: top;
+  padding: 0.55rem 1.25rem 0.55rem 0;
+  border-bottom: 1px solid var(--rule);
+}
+.timeline tbody th {
+  font-weight: 600;
+}
+.timeline td:nth-child(2) {
+  min-width: 8rem;
+}
+.timeline td:nth-child(2)::after {
+  content: '';
+  display: block;
+  height: 0.5rem;
+  margin-top: 0.35rem;
+  width: calc(var(--ms) / 6300 * 100%);
+  background: repeating-linear-gradient(90deg, var(--ink-2) 0 6px, transparent 0 9px);
+}
+.pairs {
+  display: grid;
+  gap: 0.75rem;
+  max-width: 60rem;
+}
+.pairs div {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  gap: 0.25rem 2rem;
+  padding-bottom: 0.75rem;
+  border-bottom: 1px solid var(--rule);
+}
+.pairs dt {
+  color: var(--ink-2);
+}
+.pairs dd {
+  font-size: 1.25rem;
+}
