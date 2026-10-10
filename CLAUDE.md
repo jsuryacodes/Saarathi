@@ -23,7 +23,8 @@ All four of typecheck, lint, test, build must pass before every PR.
 - The protocol package is the source of truth: change it first, then update `docs/PROTOCOL.md` and `docs/INTEGRATION.md`.
 - Never edit `apps/web/` (owned by teammate).
 - All Amazon selectors live in `adapters/amazon/selectors.ts`, each field with an ordered fallback list. No Amazon logic outside `adapters/amazon/`.
-- All clicks go through `guardClick` in `core/safety.ts`. `.click()` anywhere else fails the tests.
+- All clicks go through `guardClick` in `core/safety.ts`. `.click()`, `.submit()`, `.requestSubmit()` or synthetic mouse events anywhere else fail lint and a test. Every navigation and fetch goes through the URL guard (`assertSafeUrl` / `isBlockedUrl`). The blocklist also covers Amazon's newer sign-in path `/ax/claim`.
+- Sign-in / OTP / CAPTCHA pages are handed to the user (`core/handoff.ts`): ask, focus the Amazon tab, watch until the page is gone, resume. Never fill them in.
 - No fixed sleeps (only tiny backoffs inside `waitFor`). Every task ends in exactly one `task.result` or `task.error`.
 - Pin exact dependency versions.
 
