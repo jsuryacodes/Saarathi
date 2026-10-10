@@ -91,6 +91,8 @@ Prices are in **rupees**. Keep the last `items` list around so "the second one" 
 
 There is no buy or checkout intent, by design: Saarathi never places orders.
 
+**Add to cart** always asks first: you get a `needs_user` of kind `confirm_action` ("Add Samsung Galaxy M07 Mobile, 4 GB, 64 GB, ₹11,999, quantity 1, to your Amazon cart?"). Only `{ confirmed: true }` adds it; anything else (or 60 s of silence) adds nothing. The result's `data.cartCount` is the cart badge afterwards. Quantities above 1 may be added one at a time (some offers have no quantity dropdown), so expect a progress line per unit.
+
 ## 4. Voice behaviour
 
 - **Speak progress.** `progress.message` is short and speakable ("Searching Amazon."). The extension sends one at every stage change and, during slow stages, `"Still working on it."` every ~4 s, so the user never sits in silence. If a new progress arrives while you're still speaking the last one, skip to the newest rather than queueing.

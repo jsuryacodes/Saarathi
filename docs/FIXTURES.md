@@ -10,7 +10,7 @@ Parser tests run against saved Amazon.in pages in `apps/extension/src/adapters/a
 | `captcha.html`                     | real, `/errors/validateCaptcha` ("Continue shopping" check)   | CAPTCHA detection                     |
 | `signin.html`                      | real, `/ap/signin` (redirects to `/ax/claim`)                 | sign-in detection                     |
 
-All were fetched logged-out with a desktop Chrome User-Agent, then trimmed with `scripts/trim-fixture.mjs`.
+All were captured logged out (curl with a desktop Chrome User-Agent, or a throwaway Playwright profile for the cart pages), then trimmed with `scripts/trim-fixture.mjs`, which also replaces session/order ids (`123-1234567-1234567`) with zeros.
 
 ## Adding or refreshing a fixture
 
