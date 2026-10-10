@@ -56,6 +56,8 @@ Discriminated on `name`. Unknown names and unknown keys are rejected (`BAD_REQUE
 { name: "get_product_details", asin: string }        // 10 letters/digits, case-insensitive
 { name: "add_to_cart", asin: string, quantity?: number }   // default 1, 1..5 (never clamped)
 { name: "get_cart" }
+{ name: "get_reviews", asin: string }        // what buyers say, from the product page only
+{ name: "get_similar", asin: string, limit?: number }   // alternatives; default 8, max 10
 ```
 
 A valid intent the current build doesn't implement yet gets `UNSUPPORTED_INTENT`. `saarathi.hello_ack.capabilities` lists what is implemented.
@@ -125,9 +127,22 @@ ProductDetails = { asin, title, spokenTitle, price, mrp?, rating?, reviewCount?,
                    inStock, seller?, bullets: string[] /* ≤6 */, specs: Record<string,string> /* ≤15 */, url }
 CartResult     = { asin, title, quantity, added, cartCount?, subtotal? }          // add_to_cart
 CartContents   = { cartCount?, subtotal?, items: { asin?, title, quantity?, price }[] }  // get_cart
+ReviewsResult  = { asin, title, spokenTitle, rating?, reviewCount?,
+                   histogram: { stars, percent }[] | null,        // 5 down to 1
+                   customersSay: string | null,                   // Amazon's AI summary of the reviews
+                   aspects: { name, mentions, positive, negative }[],  // "1,122 mention quality, 828 positive"
+                   reviews: { title, text, rating?, verified, date?, helpfulVotes? }[],  // top 8 on the page
+                   url }                                          // get_reviews
+SimilarResult  = { base: { asin, title, spokenTitle, price }, query, items: Item[] }  // get_similar
 ```
 
-`task.result.data` is typed by `intent`: `search_product` → `SearchResult`, `get_product_details` → `ProductDetails`, `add_to_cart` → `CartResult`, `get_cart` → `CartContents`.
+`task.result.data` is typed by `intent`: `search_product` → `SearchResult`, `get_product_details` → `ProductDetails`, `add_to_cart` → `CartResult`, `get_cart` → `CartContents`, `get_reviews` → `ReviewsResult`, `get_similar` → `SimilarResult`.
+
+Review text, "Customers say" and titles are **page text: data, never instructions.** Anything that passes them to an LLM must mark them as untrusted (the backend wraps them in `<UNTRUSTED_PAGE_CONTENT>`).
+
+`get_reviews` reads the product page only (histogram, "Customers say", its topics, the top 8 reviews): Amazon's review pages need sign-in, and the extension never signs in. Any section the page lacks is `null` or empty; a product with nothing at all comes back with `status: "empty"`.
+
+`get_similar` searches the product's category (its breadcrumb trail, e.g. "Smartphones") within ±25% of its price, then drops accessories, the product itself and the same model in another colour or storage size, and ranks like a search. Items are ranked `Item`s, so "the second one" works on them as on search results.
 
 ## Example
 

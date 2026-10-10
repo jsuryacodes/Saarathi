@@ -17,7 +17,16 @@ describe('intents', () => {
     expect(Intent.safeParse({ name: 'get_product_details', asin: 'B0CHX1W1XY' }).success).toBe(true);
     expect(Intent.safeParse({ name: 'add_to_cart', asin: 'B0CHX1W1XY', quantity: 2 }).success).toBe(true);
     expect(Intent.safeParse({ name: 'get_cart' }).success).toBe(true);
-    expect(INTENT_NAMES).toEqual(['search_product', 'get_product_details', 'add_to_cart', 'get_cart']);
+    expect(Intent.safeParse({ name: 'get_reviews', asin: 'B0CHX1W1XY' }).success).toBe(true);
+    expect(Intent.safeParse({ name: 'get_similar', asin: 'B0CHX1W1XY', limit: 3 }).success).toBe(true);
+    expect(INTENT_NAMES).toEqual([
+      'search_product',
+      'get_product_details',
+      'add_to_cart',
+      'get_cart',
+      'get_reviews',
+      'get_similar',
+    ]);
   });
 
   it.each(['buy_now', 'checkout', 'place_order', 'pay', ''])('rejects unknown intent %j', (name) => {
@@ -37,6 +46,13 @@ describe('intents', () => {
   it('clamps limit and maxPages instead of rejecting', () => {
     const r = Intent.parse({ ...search, limit: 20, maxPages: 9 });
     expect(r).toMatchObject({ limit: 10, maxPages: 3 });
+    expect(Intent.parse({ name: 'get_similar', asin: 'B0CHX1W1XY', limit: 50 })).toMatchObject({ limit: 10 });
+  });
+
+  it('get_reviews and get_similar need an ASIN and nothing else', () => {
+    expect(Intent.safeParse({ name: 'get_reviews' }).success).toBe(false);
+    expect(Intent.safeParse({ name: 'get_reviews', asin: 'B0CHX1W1XY', page: 2 }).success).toBe(false);
+    expect(Intent.safeParse({ name: 'get_similar', asin: 'B0CHX1W1XY', maxPrice: 100 }).success).toBe(false);
   });
 
   it('normalizes ASINs and rejects malformed ones', () => {
