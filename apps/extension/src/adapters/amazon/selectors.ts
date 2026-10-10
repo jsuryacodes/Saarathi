@@ -39,6 +39,46 @@ export const SEARCH = {
   image: ['img.s-image'],
 } as const;
 
+export const PRODUCT = {
+  title: ['#productTitle', '#title'],
+  /** "₹11,999.00 with 29 percent savings" — some layouts leave .a-offscreen empty. */
+  price: [
+    '#apex-pricetopay-accessibility-label',
+    '#corePriceDisplay_desktop_feature_div .priceToPay .a-offscreen',
+    '#corePriceDisplay_desktop_feature_div .priceToPay .a-price-whole',
+    '#corePrice_feature_div .a-price:not(.a-text-price) .a-offscreen',
+    '#apex_desktop .a-price:not(.a-text-price) .a-offscreen',
+    '#tp_price_block_total_price_ww .a-offscreen',
+    '#priceblock_dealprice',
+    '#priceblock_ourprice',
+    '#price_inside_buybox',
+  ],
+  mrp: [
+    '#corePriceDisplay_desktop_feature_div .basisPrice .a-offscreen',
+    '.basisPrice .a-offscreen',
+    '#corePriceDisplay_desktop_feature_div .a-text-price .a-offscreen',
+  ],
+  rating: ['#acrPopover .a-icon-alt', '#averageCustomerReviews .a-icon-alt', '#acrPopover'],
+  reviewCount: ['#acrCustomerReviewText', '#acrCustomerReviewLink'],
+  availability: ['#availability', '#outOfStock', '#availabilityInsideBuyBox_feature_div'],
+  addToCart: ['#add-to-cart-button', 'input[name="submit.add-to-cart"]'],
+  seller: [
+    '#sellerProfileTriggerId',
+    '#merchantInfoFeature_feature_div .offer-display-feature-text-message',
+    '#merchant-info',
+  ],
+  bullets: ['#feature-bullets li:not(.aok-hidden)', '#featurebullets_feature_div li'],
+  /** Key/value rows; all lists are read (overview first) and merged. */
+  specRows: [
+    '#productOverview_feature_div tr',
+    'table.prodDetTable tr',
+    '#productDetails_techSpec_section_1 tr',
+    '#productDetails_detailBullets_sections1 tr',
+  ],
+  /** "Key : Value" list used by some categories. */
+  detailBullets: ['#detailBullets_feature_div li'],
+} as const;
+
 export const DETECT = {
   captcha: ['form[action*="validateCaptcha"]', '#captchacharacters', 'img[src*="/captcha/"]'],
   login: ['form[name="signIn"]', '#ap_email', '#ap_email_login', '#ap_password'],
@@ -49,6 +89,7 @@ export const DETECT = {
     'input[name="otpCode"]',
     'input[name="code"][autocomplete="one-time-code"]',
   ],
+  product: ['#productTitle', '#dp-container'],
   /** Holds "No results for …" */
   noResults: ['.s-main-slot .s-no-outline', '.s-no-outline', '[cel_widget_id^="MAIN-MESSAGING"]'],
 } as const;

@@ -1,7 +1,8 @@
 import { first, has, text, type Root } from './dom';
 import { DETECT, SEARCH } from './selectors';
 
-export type PageKind = 'results' | 'no_results' | 'captcha' | 'login' | 'otp' | 'error' | 'unknown';
+export type PageKind =
+  'results' | 'no_results' | 'product' | 'not_found' | 'captcha' | 'login' | 'otp' | 'error' | 'unknown';
 
 const CAPTCHA_PATH = /\/errors(?:_page)?\/validateCaptcha/;
 /** Amazon's sign-in lives under /ap/signin and, since 2025, /ax/claim. */
@@ -16,8 +17,10 @@ export function detectPage(root: Root, href: string): PageKind {
   if (OTP_PATH.test(path) || has(root, DETECT.otp)) return 'otp';
   if (SIGNIN_PATH.test(path) || has(root, DETECT.login)) return 'login';
   if (has(root, SEARCH.card)) return 'results';
+  if (has(root, DETECT.product)) return 'product';
   if (/no results for/i.test(text(first(root, DETECT.noResults)) ?? '')) return 'no_results';
   const title = (root.ownerDocument ?? (root as Document)).title ?? '';
-  if (/sorry! something went wrong|page not found/i.test(title)) return 'error';
+  if (/page not found/i.test(title)) return 'not_found';
+  if (/sorry! something went wrong/i.test(title)) return 'error';
   return 'unknown';
 }
