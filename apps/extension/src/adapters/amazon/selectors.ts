@@ -79,6 +79,54 @@ export const PRODUCT = {
   detailBullets: ['#detailBullets_feature_div li'],
 } as const;
 
+export const CART = {
+  /** Cart badge in the header: "3". */
+  count: ['#nav-cart-count'],
+  /**
+   * Add to Cart in the main buy box. Amazon renders duplicates with the same id (some hidden), so the
+   * first *visible* match is used. Never "Frequently bought together" (name="submit.addToCart").
+   */
+  button: [
+    '#addToCart #add-to-cart-button',
+    '#buybox #add-to-cart-button',
+    '#desktop_buybox #add-to-cart-button',
+    '#add-to-cart-button',
+  ],
+  /** Not every offer has one: then units are added one at a time. */
+  quantity: [
+    '#addToCart select#quantity',
+    '#addToCart select[name="quantity"]',
+    '#buybox select[name="quantity"]',
+  ],
+  /** Protection-plan / add-on offers that appear after Add to Cart. Always declined. */
+  noThanks: [
+    '#attachSiNoCoverage input',
+    'input[aria-labelledby="attachSiNoCoverage-announce"]',
+    '#siNoCoverage input',
+    '[id$="NoCoverage"] input',
+    '#attachSiNoCoverage',
+  ],
+  /** Visible once the item is in the cart: the "Added to cart" page (smart wagon) or the side sheet. */
+  added: [
+    '#NATC_SMART_WAGON_CONF_MSG_SUCCESS',
+    '#sw-atc-details-single-container',
+    '#sw-atc-confirmation',
+    '#attachDisplayAddBaseAlert',
+    '#attach-added-to-cart-message',
+    '#huc-v2-order-row-confirm-text',
+  ],
+  subtotal: [
+    '#sc-subtotal-amount-buybox',
+    '#sc-subtotal-amount-activecart',
+    '#sw-subtotal',
+    '#attach-accessory-cart-subtotal',
+  ],
+  /** Cart page rows; data-asin / data-producttitle / data-quantity / data-price carry the facts. */
+  row: ['div.sc-list-item[data-asin][data-itemtype="active"]', '#sc-active-cart div.sc-list-item[data-asin]'],
+  rowTitle: ['.sc-product-title .a-truncate-full', '.sc-product-title', '.a-truncate-full'],
+  rowPrice: ['.sc-product-price', '.apex-price-to-pay-value .a-offscreen', '.a-price .a-offscreen'],
+} as const;
+
 export const DETECT = {
   captcha: ['form[action*="validateCaptcha"]', '#captchacharacters', 'img[src*="/captcha/"]'],
   login: ['form[name="signIn"]', '#ap_email', '#ap_email_login', '#ap_password'],
@@ -90,6 +138,7 @@ export const DETECT = {
     'input[name="code"][autocomplete="one-time-code"]',
   ],
   product: ['#productTitle', '#dp-container'],
+  cart: ['#sc-active-cart', '#sc-empty-cart', '.sc-your-amazon-cart-is-empty', '#activeCartViewForm'],
   /** Holds "No results for …" */
   noResults: ['.s-main-slot .s-no-outline', '.s-no-outline', '[cel_widget_id^="MAIN-MESSAGING"]'],
 } as const;

@@ -2,7 +2,16 @@ import { first, has, text, type Root } from './dom';
 import { DETECT, SEARCH } from './selectors';
 
 export type PageKind =
-  'results' | 'no_results' | 'product' | 'not_found' | 'captcha' | 'login' | 'otp' | 'error' | 'unknown';
+  | 'results'
+  | 'no_results'
+  | 'product'
+  | 'cart'
+  | 'not_found'
+  | 'captcha'
+  | 'login'
+  | 'otp'
+  | 'error'
+  | 'unknown';
 
 const CAPTCHA_PATH = /\/errors(?:_page)?\/validateCaptcha/;
 /** Amazon's sign-in lives under /ap/signin and, since 2025, /ax/claim. */
@@ -18,6 +27,7 @@ export function detectPage(root: Root, href: string): PageKind {
   if (SIGNIN_PATH.test(path) || has(root, DETECT.login)) return 'login';
   if (has(root, SEARCH.card)) return 'results';
   if (has(root, DETECT.product)) return 'product';
+  if (has(root, DETECT.cart)) return 'cart';
   if (/no results for/i.test(text(first(root, DETECT.noResults)) ?? '')) return 'no_results';
   const title = (root.ownerDocument ?? (root as Document)).title ?? '';
   if (/page not found/i.test(title)) return 'not_found';
