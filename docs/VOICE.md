@@ -43,7 +43,7 @@ agent.on('log', (l) => …);        // timings of every ASR / LLM / MT / TTS / e
 startButton.onclick = () => agent.start();   // must be a click: it unlocks audio and asks for the mic
 ```
 
-`agent.stop()` (Esc), `agent.repeat()`, `agent.sendText(text)`, `agent.setListening(on)`, `agent.rate`, `agent.mode = {simpler, ageing}`.
+`agent.stop()` (Esc), `agent.pushToTalk()` (pass `recorder: createRecorder`), `agent.repeat()`, `agent.sendText(text)`, `agent.setListening(on)`, `agent.rate`, `agent.mode = {simpler, ageing}`.
 
 The VAD files (Silero model, worklet, onnxruntime-web wasm, about 16 MB) must be served at `/vad/`. With Vite, add the plugin:
 
@@ -69,9 +69,26 @@ Not `public/`: onnxruntime-web loads its `.mjs` with a dynamic `import()`, and V
 | Earcons            | Rising tone: ready. Blip: heard you. Soft tick every 2 s: thinking or working on Amazon, so a wait is never silent. Low tone: error. Can be turned off.                                                                                                                                                                                                                                               |
 | Repeat             | Replays the last answer from cached audio: instant, no backend call.                                                                                                                                                                                                                                                                                                                                  |
 
+## Push to talk
+
+**Ctrl + Space** (or the **Push to talk** button): press, speak, press again to send. It records without voice detection, so it works when hands-free listening can't start, and it is the better choice in a noisy room (hands-free listening reacts to any speech nearby: press **Pause listening** first). While recording, Saarathi stops talking and hands-free listening pauses, so nothing is sent twice. Clips under 0.4 s are ignored.
+
+## Troubleshooting the microphone
+
+Every failure is spoken, not just shown:
+
+| Saarathi says                             | Cause                          | Fix                                                                        |
+| ----------------------------------------- | ------------------------------ | -------------------------------------------------------------------------- |
+| "The microphone is blocked …"             | Chrome permission denied       | Address bar → site settings → Microphone: Allow, then **Resume listening** |
+| "I cannot find a microphone …"            | No input device                | Plug one in, then **Resume listening**                                     |
+| "The microphone is busy in another app …" | Another app holds it           | Close it, then **Resume listening**                                        |
+| "Hands-free listening could not start …"  | The voice detector didn't load | Use push to talk now; see the console for the cause                        |
+
+If the console shows `VadAssetsError` or a 404 for `/vad/ort-wasm-simd-threaded.mjs?import`, the dev server isn't serving the detector files: restart `pnpm --filter @saarathi/voice dev`. (Seen once on 2026-10-11 after the dev server had been running for over an hour through several config reloads: it ended up serving the detector from the repo root's Vite cache. `apps/voice/vite.config.ts` now pins `root` and `cacheDir`.)
+
 ## Accessibility (apps/voice)
 
-- One large Start button; `role="status"` state line; keyboard: <kbd>Esc</kbd> stops, <kbd>Ctrl</kbd>+<kbd>Space</kbd> pauses or resumes listening.
+- One large Start button; `role="status"` state line; keyboard: <kbd>Ctrl</kbd>+<kbd>Space</kbd> push to talk, <kbd>Esc</kbd> stops.
 - The conversation log has `role="log"` but `aria-live="off"` by default, so screen-reader users don't hear every answer twice (once from Saarathi, once from the screen reader). A setting turns it on.
 - Saarathi's lines carry `lang="te"` / `lang="hi"`, so a screen reader switches voice; the English source is shown under each line for sighted helpers.
 - Results are real lists, a `<table>` with `<caption>` and `scope` headers for comparisons, and links that say they open a new tab.

@@ -3,6 +3,7 @@ import {
   createBackendApi,
   createEarcons,
   createPlayer,
+  createRecorder,
   createVadListener,
   createVoiceAgent,
   type AgentState,
@@ -59,6 +60,7 @@ const agent = createVoiceAgent({
   player,
   earcons,
   listener: (events) => createVadListener({ ...events, assetPath: '/vad/' }),
+  recorder: createRecorder,
   mode: { simpler: settings.simpler, ageing: settings.ageing },
 });
 agent.rate = settings.rate;
@@ -184,7 +186,7 @@ agent.on('log', ({ turn, entries }) => {
 
 // ─── Controls ─────────────────────────────────────────────────────────────────
 
-const controls = ['mic', 'stop', 'repeat'].map((id) => $<HTMLButtonElement>(id));
+const controls = ['talk', 'mic', 'stop', 'repeat'].map((id) => $<HTMLButtonElement>(id));
 $('start').onclick = async () => {
   const start = $<HTMLButtonElement>('start');
   start.disabled = true;
@@ -193,6 +195,12 @@ $('start').onclick = async () => {
   await agent.start();
 };
 $('mic').onclick = () => void agent.setListening(!micOn);
+$('talk').onclick = () => void agent.pushToTalk();
+agent.on('recording', (on) => {
+  const b = $('talk');
+  b.textContent = on ? 'Send what I said' : 'Push to talk';
+  b.setAttribute('aria-pressed', String(on));
+});
 $('stop').onclick = () => agent.stop();
 $('repeat').onclick = () => agent.repeat();
 
@@ -236,8 +244,9 @@ checkbox('sr-read', 'srRead', applySrRead);
 
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') agent.stop();
-  else if (e.code === 'Space' && e.ctrlKey && agent.state !== 'off') {
+  else if (e.code === 'Space' && e.ctrlKey) {
     e.preventDefault();
-    void agent.setListening(!micOn);
+    if (agent.state === 'off') void agent.start().then(() => agent.pushToTalk());
+    else void agent.pushToTalk();
   }
 });

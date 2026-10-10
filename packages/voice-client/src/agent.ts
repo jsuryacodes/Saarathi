@@ -34,6 +34,7 @@ import {
 } from './api';
 import type { Earcons } from './earcons';
 import type { Listener, ListenerEvents } from './listener';
+import { micProblem, type Recorder } from './recorder';
 import type { Player } from './player';
 
 export type AgentState = 'off' | 'listening' | 'thinking' | 'working' | 'speaking';
@@ -56,6 +57,8 @@ export interface AgentEvents {
   lang: { lang: Lang; locked: boolean };
   rate: number;
   listening: boolean;
+  /** Push-to-talk recording started (true) or stopped (false). */
+  recording: boolean;
 }
 
 export interface VoiceAgentOptions {
@@ -65,6 +68,8 @@ export interface VoiceAgentOptions {
   earcons?: Earcons;
   /** Builds the microphone listener. Leave out for typed-only use (and in tests). */
   listener?: (events: ListenerEvents) => Listener;
+  /** Push-to-talk recorder (the fallback when hands-free listening can't start, or for noisy rooms). */
+  recorder?: () => Recorder;
   mode?: Mode;
   /** Play the te → hi → en greeting loop after start(). Default true. */
   greeting?: boolean;
@@ -89,6 +94,11 @@ export interface VoiceAgent {
   sendAudio(wav: Blob): Promise<void>;
   /** Replays the last answer from its cached audio: instant, no backend call. */
   repeat(): Promise<void>;
+  /**
+   * Push-to-talk, as a toggle (easier than holding a key for keyboard and screen-reader users): the first call
+   * starts recording and interrupts Saarathi, the second sends what was said.
+   */
+  pushToTalk(): Promise<void>;
   mode: Mode;
   rate: number;
   readonly state: AgentState;
@@ -138,6 +148,8 @@ export function createVoiceAgent(opts: VoiceAgentOptions): VoiceAgent {
   let task: SaarathiTask | undefined;
   let mic: Listener | undefined;
   let lastReply: Reply | undefined;
+  let rec: Recorder | undefined;
+  let micWasOn = false;
 
   let stopTicks: (() => void) | undefined;
 
@@ -270,6 +282,13 @@ export function createVoiceAgent(opts: VoiceAgentOptions): VoiceAgent {
       emit('caption', { who: 'saarathi', text: textEn });
       await player.speak(textEn, 'en', signal);
     }
+  }
+
+  /** A problem the user must hear about (they may not see the screen): shown, and spoken in English. */
+  async function sayProblem(text: string) {
+    emit('status', text);
+    earcons?.play('error');
+    await player.speak(text, 'en');
   }
 
   // ─── Extension ────────────────────────────────────────────────────────────
@@ -489,7 +508,7 @@ export function createVoiceAgent(opts: VoiceAgentOptions): VoiceAgent {
             }
           },
           onSpeech: (wav) => void runTurn({ audio: wav }),
-          onError: (e) => emit('status', `Microphone problem: ${e.message}`),
+          onError: (e) => console.error('[Saarathi] hands-free listening failed:', e),
         });
         // Don't hold the greeting back while Chrome's permission prompt is open: it tells the user what to do.
         emit('status', 'Allow the microphone when Chrome asks, then just talk.');
@@ -498,9 +517,9 @@ export function createVoiceAgent(opts: VoiceAgentOptions): VoiceAgent {
             emit('status', '');
             emit('listening', true);
           },
-          () => {
+          (e: unknown) => {
             emit('listening', false);
-            emit('status', 'I cannot use the microphone. You can type your request instead.');
+            void sayProblem(micProblem(e));
           },
         );
       }
@@ -517,9 +536,43 @@ export function createVoiceAgent(opts: VoiceAgentOptions): VoiceAgent {
 
     async setListening(on) {
       if (!mic) return;
-      if (on) await mic.start();
-      else await mic.pause();
+      try {
+        if (on) await mic.start();
+        else await mic.pause();
+      } catch (e) {
+        void sayProblem(micProblem(e));
+      }
       emit('listening', mic.listening);
+    },
+
+    async pushToTalk() {
+      if (!opts.recorder) return;
+      rec ??= opts.recorder();
+      if (!rec.recording) {
+        // Start: interrupt Saarathi, and pause hands-free listening so the speech isn't sent twice.
+        cancelGreeting();
+        turn?.abort();
+        player.stop();
+        if (state !== 'off') setState('listening');
+        micWasOn = mic?.listening ?? false;
+        if (micWasOn) await mic?.pause();
+        try {
+          await rec.start();
+        } catch (e) {
+          if (micWasOn) await mic?.start().catch(() => {});
+          void sayProblem(micProblem(e));
+          return;
+        }
+        earcons?.play('ready');
+        emit('recording', true);
+        emit('status', 'Recording. Press again to send.');
+        return;
+      }
+      const wav = await rec.stop();
+      emit('recording', false);
+      emit('status', wav ? '' : 'That was too short. Press, speak, then press again.');
+      if (micWasOn) await mic?.start().catch(() => {});
+      if (wav) await runTurn({ audio: wav });
     },
 
     sendText: (text) => (text.trim() ? runTurn({ text: text.trim() }) : Promise.resolve()),
