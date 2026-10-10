@@ -31,6 +31,17 @@ pnpm lint        # eslint + prettier --check
 pnpm build       # builds every package/app
 ```
 
+## Run it
+
+1. `pnpm build`
+2. `chrome://extensions` → Developer mode → **Load unpacked** → `apps/extension/.output/chrome-mv3`
+3. `pnpm --filter @saarathi/test-console dev` and open http://localhost:5174. The status line should say "connected".
+4. Click a preset and watch the event log.
+
+After changing extension code: rebuild, click reload on the extension card, then reload the test console tab. (`pnpm dev` also works: it builds `apps/extension/.output/chrome-mv3-dev` with hot reload and starts the test console.)
+
+Website integration: [`docs/INTEGRATION.md`](docs/INTEGRATION.md).
+
 ## Status
 
 Built milestone by milestone, see [`docs/BUILD_PLAN.md`](docs/BUILD_PLAN.md) §9.
