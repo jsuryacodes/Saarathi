@@ -60,7 +60,7 @@ class Settings(BaseSettings):
     llm_search_reply: bool = False
 
     # Web
-    cors_origins: str = "http://localhost:5173,http://localhost:5174"
+    cors_origins: str = "http://localhost:5173,http://localhost:5174,http://localhost:5176"
     # Intent names the extension implements (its hello_ack `capabilities`). The web app can send its own list.
     extension_capabilities: str = "search_product,get_product_details,add_to_cart,get_cart"
     # Only these hosts may be fetched for /api/analyze/image (stops the backend being used to fetch anything).

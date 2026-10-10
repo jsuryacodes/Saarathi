@@ -113,14 +113,15 @@ async def test_search_reply_is_a_template_by_default(fake):
     r = await agent.respond(s, RespondRequest(session_id=s.id, intent="search", extension_result=search_result()))
     assert "llm_respond" not in fake.llm_users  # no LLM call: instant
     spoken = " ".join(c.text for c in r.chunks)
-    assert spoken.startswith("There are 12 products for you. Here are the best 3. Option 1, Phone 1, 11000 rupees")
+    assert spoken.startswith("Here are the best 3 of 12 products. Option 1, Phone 1, 11000 rupees, 4.1 stars")
+    assert r.display.bullets[0].startswith("Option 1, Phone 1, 11000 rupees, rated 4.1 stars from")
 
 
 async def test_tts_modes(fake):
     s = sessions.create()
     req = dict(session_id=s.id, intent="search", extension_result=search_result())
     r = await agent.respond(s, RespondRequest(**req))  # default "first"
-    assert r.chunks[0].text == "There are 12 products for you."  # first chunk is one sentence: audio starts sooner
+    assert r.chunks[0].text == "Here are the best 3 of 12 products."  # first chunk is one sentence: audio starts sooner
     assert r.chunks[0].audio_url and not r.chunks[0].audio_pending
     assert len(r.chunks) > 1 and all(c.audio_pending and c.audio_url is None for c in r.chunks[1:])
     r = await agent.respond(s, RespondRequest(**req, tts="all"))
@@ -180,3 +181,22 @@ async def test_page_text_is_wrapped_and_injection_removed(fake, monkeypatch):
     await agent.respond(s, RespondRequest(session_id=s.id, intent="search", extension_result=result))
     sent = fake.llm_users["llm_respond"]
     assert "<UNTRUSTED_PAGE_CONTENT>" in sent and "previous instructions" not in sent
+
+
+async def test_spoken_budget_beats_the_llms_and_bad_sorts_are_dropped(fake):
+    s = sessions.create()
+    # Live: "under 2000" came back as min 2000 + max 2000, plus sort "rating" next to a rating filter.
+    fake.understanding = understanding("search", lang="en", query="wireless earphones", budget_min_inr=2000,
+                                       budget_max_inr=2000, min_rating=4, sort="rating")
+    r = await agent.understand(s, text="wireless earphones under 2000 rated above 4")
+    assert r.commands[0].params == {"query": "wireless earphones", "maxPrice": 2000, "minRating": 4.0}
+
+    # No clear budget words: the LLM's budget stands, but min == max still keeps only the ceiling.
+    fake.understanding = understanding("search", lang="en", query="phone", budget_min_inr=9000,
+                                       budget_max_inr=9000, sort="relevance")
+    r = await agent.understand(s, text="a phone for about nine thousand")
+    assert r.commands[0].params == {"query": "phone", "maxPrice": 9000}
+
+    fake.understanding = understanding("search", lang="en", query="earphones", sort="rating")
+    r = await agent.understand(s, text="highest rated earphones")
+    assert r.commands[0].params == {"query": "earphones", "sort": "rating"}

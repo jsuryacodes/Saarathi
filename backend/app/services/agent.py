@@ -142,8 +142,8 @@ def search_params(u: Understanding) -> dict[str, Any] | None:
     p: dict[str, Any] = {"query": query}
     lo = s.budget_min_inr if s.budget_min_inr and s.budget_min_inr > 0 else None
     hi = s.budget_max_inr if s.budget_max_inr and s.budget_max_inr > 0 else None
-    if lo is not None and hi is not None and lo > hi:
-        lo = None
+    if lo is not None and hi is not None and lo >= hi:
+        lo = None  # "under 2000" came back as min 2000 + max 2000 (live): keep the ceiling
     if lo is not None:
         p["minPrice"] = int(lo) if float(lo).is_integer() else lo
     if hi is not None:
@@ -152,7 +152,9 @@ def search_params(u: Understanding) -> dict[str, Any] | None:
         p["minRating"] = s.min_rating
     if s.brand and s.brand.strip():
         p["brand"] = s.brand.strip()
-    if s.sort:
+    # "relevance" is Amazon's default anyway. A minimum rating is a filter, not a request to sort by rating: Amazon's
+    # rating sort puts no-name products with a handful of reviews first (seen live), and the extension ranks anyway.
+    if s.sort and s.sort != "relevance" and not (s.sort == "rating" and "minRating" in p):
         p["sort"] = s.sort
     return p
 
@@ -236,11 +238,14 @@ async def understand(session: Session, *, audio: bytes | None = None, text: str 
             return _fixed(resp, session, "connection_slow")
         u = Understanding(detected_lang=switch, lang_confidence=1.0, chosen_transcript=only,
                           intent="change_language", slots=Slots(target_lang=switch))
-    if u.intent == "search" and u.slots.budget_min_inr is None and u.slots.budget_max_inr is None:
-        # The LLM often misses Telugu/Hindi number words: read the budget from the original words in code.
+    if u.intent == "search":
+        # The budget is read from the user's own words in code whenever they say one clearly ("under 2000",
+        # "पंद्रह हज़ार से कम", "పదిహేను వేల లోపు"), and that wins over the LLM: live, the LLM missed Telugu number
+        # words, and turned "under 2000" into min 2000 AND max 2000. The LLM's budget is the fallback.
         source = transcripts.get(u.detected_lang) or transcripts.get("typed") or " ".join(transcripts.values())
         lo, hi = numbers.budget(source)
-        u.slots.budget_min_inr, u.slots.budget_max_inr = lo, hi
+        if lo is not None or hi is not None:
+            u.slots.budget_min_inr, u.slots.budget_max_inr = lo, hi
     resp.understanding = u
 
     # 3. Language detect and lock.
@@ -443,11 +448,18 @@ def _links(items: list[dict[str, Any]]) -> list[dict[str, str]]:
     ]
 
 
-def _option_line(i: dict[str, Any]) -> str:
+def _option_line(i: dict[str, Any], spoken: bool = False) -> str:
+    """Display: "…, rated 4.2 stars from 2646 reviews." Spoken: "…, 4.2 stars, 2646 reviews." The spoken form is
+    shorter (sandbox TTS takes 5-10 s per chunk) and translates cleanly: the live Hindi MT turned "rated 4.2 stars
+    from 2646 reviews" into "4.2 stars were fixed from 2646 reviews"."""
     parts = [f"Option {i['rank']}, {i.get('title', '')}"]
     if i.get("price_inr") is not None:
         parts.append(_fmt_price(i["price_inr"]))
-    if i.get("rating") is not None:
+    if i.get("rating") is not None and spoken:
+        parts.append(f"{i['rating']} stars")
+        if i.get("review_count"):
+            parts.append(f"{i['review_count']} reviews")
+    elif i.get("rating") is not None:
         rc = f" from {i['review_count']} reviews" if i.get("review_count") else ""
         parts.append(f"rated {i['rating']} stars{rc}")
     if i.get("sponsored"):
@@ -489,8 +501,9 @@ def _search_template(total: int, items: list[dict[str, Any]]) -> list[str]:
     n = len(items)
     # Wording checked through the live MT: "matches" became cricket matches in Telugu, and a bare "cart" became
     # "car" (कार) in Hindi. Say "products" and "shopping cart".
-    head = f"There are {total} products for you. Here are the best {n}." if total > n else f"There are {n} products for you."
-    return [head, *(_option_line(i) for i in items),
+    # One opening sentence, not two: every sentence costs a TTS call.
+    head = f"Here are the best {n} of {total} products." if total > n else f"Here are {n} products."
+    return [head, *(_option_line(i, spoken=True) for i in items),
             "Which one would you like to hear more about, or add to your shopping cart?"]
 
 

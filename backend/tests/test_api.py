@@ -1,6 +1,7 @@
+import pytest
 from fastapi.testclient import TestClient
 
-from app.main import app
+from app.main import BAKED_AUDIO, app
 
 from .conftest import search_result, understanding
 
@@ -38,3 +39,15 @@ def test_bad_input_is_400():
 def test_prompts_have_every_key_in_three_languages():
     p = client.get("/api/prompts").json()
     assert len(p) == 7 and all(set(v) == {"te", "hi", "en"} for v in p.values())
+
+
+@pytest.mark.skipif(not BAKED_AUDIO.is_dir(), reason="baked_audio/ is git-ignored: run scripts.bake_prompts")
+def test_fixed_prompts_are_served_as_audio():
+    r = client.get("/audio/te/greeting.wav")
+    assert r.status_code == 200 and r.content[:4] == b"RIFF"
+    assert client.get("/audio/../app/main.py").status_code == 404
+
+
+def test_voice_app_origin_is_allowed():
+    r = client.options("/api/session", headers={"Origin": "http://localhost:5176", "Access-Control-Request-Method": "POST"})
+    assert r.headers.get("access-control-allow-origin") == "http://localhost:5176"

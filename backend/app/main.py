@@ -2,11 +2,13 @@
 
 import logging
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 
 from app import session as sessions
 from app.clients import bhashini, http
@@ -32,6 +34,8 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name
 log = logging.getLogger("saarathi")
 
 MAX_UPLOAD_BYTES = 5 * 1024 * 1024
+# Pre-recorded fixed prompts (scripts/bake_prompts.py), git-ignored. Served at /audio/<lang>/<key>.wav.
+BAKED_AUDIO = Path(__file__).resolve().parent.parent / "baked_audio"
 
 
 @asynccontextmanager
@@ -39,6 +43,8 @@ async def lifespan(_app: FastAPI):
     s = get_settings()
     if s.missing_models():
         log.warning("model IDs not set in backend/.env: %s", ", ".join(s.missing_models()))
+    if not BAKED_AUDIO.is_dir():
+        log.warning("no baked_audio/: run `python -m scripts.bake_prompts` so /audio can serve the fixed prompts")
     yield
     await http.close()
 
@@ -50,6 +56,8 @@ app.add_middleware(
     allow_methods=["GET", "POST"],
     allow_headers=["Content-Type"],
 )
+if BAKED_AUDIO.is_dir():
+    app.mount("/audio", StaticFiles(directory=BAKED_AUDIO), name="audio")
 
 
 @app.exception_handler(UpstreamError)

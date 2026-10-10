@@ -1,0 +1,22 @@
+{
+  "name": "@saarathi/voice-client",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./vite": "./src/vite.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "@ricky0123/vad-web": "0.0.31",
+    "@saarathi/extension-client": "workspace:*",
+    "@saarathi/protocol": "workspace:*",
+    "onnxruntime-web": "1.30.0"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.5"
+  }
+}

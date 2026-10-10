@@ -1,0 +1,282 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Saarathi</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: #fdfcf8;
+        --fg: #141414;
+        --muted: #4a4a4a;
+        --line: #c9c6bd;
+        --accent: #0b5cad;
+        --listening: #11703a;
+        --thinking: #8a5a00;
+        --speaking: #0b5cad;
+        --error: #b3261e;
+        font:
+          1.125rem/1.55 system-ui,
+          'Noto Sans',
+          'Noto Sans Telugu',
+          'Noto Sans Devanagari',
+          sans-serif;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #121212;
+          --fg: #f2f2f2;
+          --muted: #c4c4c4;
+          --line: #444;
+          --accent: #8cc4ff;
+          --listening: #7ee2a8;
+          --thinking: #ffd27a;
+          --speaking: #8cc4ff;
+          --error: #ff8a80;
+        }
+      }
+      body {
+        background: var(--bg);
+        color: var(--fg);
+        margin: 0;
+      }
+      main {
+        max-width: 48rem;
+        margin: 0 auto;
+        padding: 1rem;
+      }
+      .skip {
+        position: absolute;
+        left: -999px;
+      }
+      .skip:focus {
+        left: 1rem;
+        top: 1rem;
+      }
+      h1 {
+        font-size: 2.25rem;
+        margin: 0.5rem 0 0;
+      }
+      h2 {
+        font-size: 1.35rem;
+        border-bottom: 1px solid var(--line);
+        padding-bottom: 0.2rem;
+        margin-top: 2rem;
+      }
+      button,
+      input,
+      select {
+        font: inherit;
+      }
+      button {
+        padding: 0.5rem 1rem;
+        border: 2px solid var(--fg);
+        border-radius: 0.4rem;
+        background: transparent;
+        color: var(--fg);
+        cursor: pointer;
+      }
+      button:disabled {
+        opacity: 0.45;
+        cursor: not-allowed;
+      }
+      :focus-visible {
+        outline: 4px solid var(--accent);
+        outline-offset: 3px;
+      }
+      #start {
+        display: block;
+        width: 100%;
+        min-height: 6rem;
+        font-size: 1.75rem;
+        font-weight: 700;
+        margin: 1.25rem 0 0.75rem;
+        background: var(--accent);
+        color: var(--bg);
+        border-color: var(--accent);
+      }
+      #state {
+        font-size: 1.6rem;
+        font-weight: 700;
+        padding: 0.75rem 1rem;
+        border-left: 0.6rem solid var(--line);
+        margin: 0.5rem 0;
+      }
+      #state[data-state='listening'] {
+        border-color: var(--listening);
+        color: var(--listening);
+      }
+      #state[data-state='thinking'],
+      #state[data-state='working'] {
+        border-color: var(--thinking);
+        color: var(--thinking);
+      }
+      #state[data-state='speaking'] {
+        border-color: var(--speaking);
+        color: var(--speaking);
+      }
+      #detail {
+        color: var(--muted);
+        min-height: 1.5em;
+        margin: 0;
+      }
+      #detail.problem {
+        color: var(--error);
+        font-weight: 600;
+      }
+      .row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem;
+        align-items: center;
+      }
+      #conv {
+        list-style: none;
+        padding: 0;
+        margin: 0;
+      }
+      #conv li {
+        padding: 0.5rem 0;
+        border-bottom: 1px solid var(--line);
+      }
+      #conv .who {
+        font-weight: 700;
+      }
+      #conv .en {
+        display: block;
+        color: var(--muted);
+        font-size: 0.9rem;
+      }
+      #results table {
+        border-collapse: collapse;
+        width: 100%;
+      }
+      #results th,
+      #results td {
+        border: 1px solid var(--line);
+        padding: 0.4rem;
+        text-align: left;
+        vertical-align: top;
+      }
+      #results caption {
+        font-weight: 700;
+        text-align: left;
+        padding-bottom: 0.3rem;
+      }
+      #results li {
+        margin-bottom: 0.4rem;
+      }
+      a {
+        color: var(--accent);
+      }
+      form input[type='text'] {
+        flex: 1 1 16rem;
+        padding: 0.5rem;
+        border: 2px solid var(--fg);
+        border-radius: 0.4rem;
+        background: var(--bg);
+        color: var(--fg);
+      }
+      label {
+        display: block;
+        margin: 0.35rem 0;
+      }
+      input[type='checkbox'] {
+        width: 1.2rem;
+        height: 1.2rem;
+        vertical-align: -0.15rem;
+        margin-right: 0.4rem;
+      }
+      #pipeline {
+        font:
+          0.9rem/1.4 ui-monospace,
+          monospace;
+        border-collapse: collapse;
+      }
+      #pipeline td,
+      #pipeline th {
+        padding: 0.15rem 0.6rem 0.15rem 0;
+        text-align: left;
+      }
+      kbd {
+        border: 1px solid var(--line);
+        border-radius: 0.25rem;
+        padding: 0 0.3rem;
+      }
+    </style>
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to Saarathi</a>
+    <main id="main">
+      <h1>Saarathi</h1>
+      <p>Shop on Amazon.in by talking. Speak in Telugu, Hindi or English.</p>
+
+      <button id="start" type="button">Start Saarathi</button>
+      <p id="state" role="status" data-state="off">Not started. Press the button, then just talk.</p>
+      <p id="detail" aria-live="polite"></p>
+
+      <div class="row">
+        <button id="mic" type="button" disabled>Pause listening</button>
+        <button id="stop" type="button" disabled>Stop talking</button>
+        <button id="repeat" type="button" disabled>Repeat</button>
+      </div>
+
+      <form id="type-form" class="row" autocomplete="off">
+        <label for="typed" style="flex-basis: 100%">Or type your request</label>
+        <input id="typed" type="text" placeholder="phones under 15000" />
+        <button type="submit">Send</button>
+      </form>
+
+      <section aria-labelledby="h-results">
+        <h2 id="h-results">Results</h2>
+        <div id="results"><p>Nothing yet.</p></div>
+      </section>
+
+      <section aria-labelledby="h-conv">
+        <h2 id="h-conv">Conversation</h2>
+        <ol id="conv" role="log" aria-live="off"></ol>
+      </section>
+
+      <section aria-labelledby="h-settings">
+        <h2 id="h-settings">Settings</h2>
+        <div class="row" role="group" aria-labelledby="speed-label">
+          <span id="speed-label">Speaking speed:</span>
+          <button id="slower" type="button">Slower</button>
+          <output id="rate" aria-live="polite">1.0×</output>
+          <button id="faster" type="button">Faster</button>
+        </div>
+        <label><input id="simpler" type="checkbox" />Use very simple words</label>
+        <label><input id="ageing" type="checkbox" />Fewer options and shorter sentences</label>
+        <label
+          ><input id="earcons" type="checkbox" checked />Play short sounds when I am heard and while
+          working</label
+        >
+        <label
+          ><input id="sr-read" type="checkbox" />My screen reader should also read Saarathi's replies (off by
+          default, so you don't hear everything twice)</label
+        >
+        <p>
+          Keyboard: <kbd>Esc</kbd> stops Saarathi talking. <kbd>Ctrl</kbd> + <kbd>Space</kbd> pauses or
+          resumes listening.
+        </p>
+      </section>
+
+      <details>
+        <summary>How each answer was made (Bhashini and NVIDIA timings)</summary>
+        <table id="pipeline">
+          <thead>
+            <tr>
+              <th scope="col">Turn</th>
+              <th scope="col">Step</th>
+              <th scope="col">Time</th>
+              <th scope="col">Detail</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </details>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

@@ -25,6 +25,8 @@ Safety is enforced in code: every click goes through `guardClick` (no Buy Now / 
 | --------------------------- | -------------------------------------------------------------- |
 | `packages/protocol`         | `@saarathi/protocol`: zod schemas + types. Source of truth.    |
 | `packages/extension-client` | `@saarathi/extension-client`: SDK + React hook for the website |
+| `packages/voice-client`     | `@saarathi/voice-client`: mic + VAD + turn loop + spoken replies |
+| `apps/voice`                | Accessible voice page on `localhost:5176` (built on voice-client) |
 | `apps/extension`            | The WXT (Manifest V3) Chrome extension                         |
 | `apps/test-console`         | Vite page on `localhost:5174` to drive the extension           |
 | `apps/web`                  | Teammate's React website (reserved)                            |
@@ -58,6 +60,10 @@ After changing extension code: rebuild, click reload on the extension card, then
 The toolbar **popup** shows the connection, the running task and the last error, and has **Stop Saarathi** (cancels everything), **Copy debug log** and **Save page snapshot** (current Amazon page as HTML, for test fixtures; see [`docs/FIXTURES.md`](docs/FIXTURES.md)). It works fully from the keyboard and with VoiceOver.
 
 Website integration: [`docs/INTEGRATION.md`](docs/INTEGRATION.md).
+
+### Talk to it (voice)
+
+With the extension loaded and the backend running (`backend/README.md`), run `pnpm --filter @saarathi/voice dev`, open http://localhost:5176, press **Start Saarathi**, allow the microphone and talk in Telugu, Hindi or English. Details: [`docs/VOICE.md`](docs/VOICE.md).
 
 ## 2-minute demo script
 

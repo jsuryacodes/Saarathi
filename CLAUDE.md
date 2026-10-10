@@ -10,6 +10,8 @@ Full brief: `docs/BUILD_PLAN.md`. Contract: `docs/PROTOCOL.md`.
 - `packages/extension-client` — `@saarathi/extension-client`, SDK + React hook for the website.
 - `apps/extension` — WXT MV3 extension: `entrypoints/` (background, bridge + amazon content scripts, popup), `core/`, `transport/`, `intents/`, `adapters/amazon/`.
 - `apps/test-console` — Vite page on `localhost:5174` that drives the extension.
+- `packages/voice-client` — `@saarathi/voice-client`: mic + Silero VAD + the backend/extension turn loop + spoken replies (`docs/VOICE.md`). Framework-free, so `apps/web` can use it.
+- `apps/voice` — accessible voice page on `localhost:5176` built on voice-client.
 - `apps/web` — **owned by teammate. Never edit.**
 - `backend/` — Python FastAPI: Bhashini (ASR/MT/TTS/OCR) + NVIDIA Nemotron, holds all API keys. Reference: `backend/BACKEND.md` (update its changelog with every backend change). Commands, from `backend/` with its `.venv`: `python -m pytest`, `uvicorn app.main:app --reload --port 8000`. Commands it emits must match `packages/protocol` exactly (strict intents: no unknown keys, no nulls). Keys only in `backend/.env`.
 

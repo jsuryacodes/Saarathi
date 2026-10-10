@@ -3,3 +3,6 @@ packages:
   - apps/*
 minimumReleaseAgeExclude:
   - prettier@3.9.10
+# onnxruntime-web pulls in protobufjs; its postinstall only prints a version notice.
+allowBuilds:
+  protobufjs: false
