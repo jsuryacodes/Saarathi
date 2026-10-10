@@ -69,6 +69,7 @@ function fakePlayer(): Player & { played: string[] } {
     playing: false,
     playUrl: vi.fn(async (url: string) => void played.push(url)),
     speak: vi.fn(async (text: string) => void played.push(`speak:${text}`)),
+    canSpeak: vi.fn(() => false),
     stop: vi.fn(),
   };
 }
@@ -119,10 +120,10 @@ function fakeExtension(script: Record<string, Script>) {
   return { ext: ext as unknown as SaarathiClient, started, responses, cancelled };
 }
 
-const setup = (api: BackendApi, script: Record<string, Script> = {}) => {
+const setup = (api: BackendApi, script: Record<string, Script> = {}, audioWaitMs?: number) => {
   const player = fakePlayer();
   const x = fakeExtension(script);
-  const agent = createVoiceAgent({ api, extension: x.ext, player, greeting: false });
+  const agent = createVoiceAgent({ api, extension: x.ext, player, greeting: false, audioWaitMs });
   return { agent, player, ...x };
 };
 
@@ -328,5 +329,34 @@ describe('voice agent turn loop', () => {
     ]);
     expect(api.tts).toHaveBeenCalledTimes(1);
     expect(api.understand).toHaveBeenCalledTimes(1);
+  });
+
+  it('speaks with the browser voice when the audio is very late, if it has one for the language', async () => {
+    const api = fakeApi({
+      understand: vi.fn(async () =>
+        understood({ reply: reply(chunk('slow', { audio_url: null, audio_pending: true }), chunk('fast')) }),
+      ),
+      tts: vi.fn(() => new Promise<{ audio_url: string }>(() => {})), // the sandbox never answers
+    });
+    const { agent, player } = setup(api, {}, 20);
+    vi.mocked(player.canSpeak).mockReturnValue(true);
+    await agent.sendText('x');
+    expect(player.played).toEqual(['speak:slow', 'https://s3/fast.wav']);
+  });
+
+  it('keeps waiting for the audio when the browser has no voice for the language', async () => {
+    let answer!: (r: { audio_url: string }) => void;
+    const api = fakeApi({
+      understand: vi.fn(async () =>
+        understood({ reply: reply(chunk('te', { audio_url: null, audio_pending: true })) }),
+      ),
+      tts: vi.fn(() => new Promise<{ audio_url: string }>((r) => (answer = r))),
+    });
+    const { agent, player } = setup(api, {}, 20);
+    const done = agent.sendText('x');
+    await new Promise((r) => setTimeout(r, 60));
+    answer({ audio_url: 'https://s3/late.wav' });
+    await done;
+    expect(player.played).toEqual(['https://s3/late.wav']);
   });
 });

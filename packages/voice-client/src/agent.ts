@@ -70,6 +70,11 @@ export interface VoiceAgentOptions {
   greeting?: boolean;
   /** Silence after each greeting, in ms. Default 5000 (BACKEND.md §5). */
   greetingGapMs?: number;
+  /**
+   * How long to wait for a chunk's audio before speaking it with the browser's voice instead (only when the browser
+   * has a voice for that language). Default 6000.
+   */
+  audioWaitMs?: number;
 }
 
 export interface VoiceAgent {
@@ -116,6 +121,7 @@ const isAbort = (e: unknown) => (e as Error)?.name === 'AbortError';
 
 export function createVoiceAgent(opts: VoiceAgentOptions): VoiceAgent {
   const { api, extension, player, earcons } = opts;
+  const audioWaitMs = opts.audioWaitMs ?? 6000;
   const listeners = new Map<keyof AgentEvents, Set<(e: never) => void>>();
   const emit = <E extends keyof AgentEvents>(event: E, e: AgentEvents[E]) =>
     listeners.get(event)?.forEach((cb) => (cb as (e: AgentEvents[E]) => void)(e));
@@ -178,6 +184,25 @@ export function createVoiceAgent(opts: VoiceAgentOptions): VoiceAgent {
     );
   }
 
+  /** The chunk's audio URL, or 'late' if a browser voice can stand in and the audio isn't ready in time. */
+  async function waitAudio(
+    p: Promise<string | null>,
+    l: Lang,
+    signal: AbortSignal,
+  ): Promise<string | null | 'late'> {
+    if (!player.canSpeak(l)) return p;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<'late'>((resolve) => (timer = setTimeout(() => resolve('late'), audioWaitMs)));
+    const onAbort = () => clearTimeout(timer);
+    signal.addEventListener('abort', onAbort, { once: true });
+    try {
+      return await Promise.race([p, late]);
+    } finally {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', onAbort);
+    }
+  }
+
   async function playReply(r: Reply, n: number, signal: AbortSignal) {
     const resolved: (string | null)[] = [];
     try {
@@ -211,9 +236,12 @@ export function createVoiceAgent(opts: VoiceAgentOptions): VoiceAgent {
       want(i);
       want(i + 1);
       want(i + 2);
-      const url = (await audio[i]) ?? null;
+      // The sandbox sometimes takes 20 s or more for one sentence (live: English 24.7 s, queued behind an
+      // interrupted reply). Rather than leave a blind user in silence, speak it with the browser's own voice.
+      const ready = await waitAudio(audio[i]!, c.tts_lang, signal);
       if (signal.aborted) break;
-      resolved[i] = url;
+      const url = ready === 'late' ? null : ready;
+      if (ready !== 'late') resolved[i] = url;
       emit('caption', { who: 'saarathi', text: c.text, textEn: c.text_en });
       try {
         if (url) await player.playUrl(url, signal);
