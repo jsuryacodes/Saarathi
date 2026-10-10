@@ -1,0 +1,4 @@
+apps/web
+docs/BUILD_PLAN.md
+pnpm-lock.yaml
+**/__fixtures__
