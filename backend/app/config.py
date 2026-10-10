@@ -49,7 +49,11 @@ class Settings(BaseSettings):
 
     # NVIDIA NIM
     nvidia_base_url: str = "https://integrate.api.nvidia.com/v1"
+    # Vision (photos, size charts) and the fallback for text jobs.
     nvidia_model: str = "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning"
+    # Text jobs (understanding, reviews, compare, ...) go here first. Measured 2026-10-11: about 1 s per call while
+    # the omni model took 4-5 s, and it answered while the omni model hung. Empty = nvidia_model for everything.
+    nvidia_text_model: str = "nvidia/nemotron-3-super-120b-a12b"
     # 0 = thinking off (default). Live test 2026-10-11: thinking on took 18-103 s per call and ignored small
     # budgets; thinking off took 4 s (understand) and 10 s (reply) with good JSON.
     llm_reasoning_budget: int = 0

@@ -107,15 +107,17 @@ def compact_product(p: dict[str, Any]) -> dict[str, Any]:
 # ─── LLM jobs ─────────────────────────────────────────────────────────────────
 
 
-def _log(stage: str, ms: int) -> LogEntry:
-    return LogEntry(stage=stage, ms=ms, detail=get_settings().nvidia_model)
+def _log(stage: str, ms: int, obj: dict | None = None) -> LogEntry:
+    """Log line naming the model that answered (chat_json leaves it under llm.MODEL_KEY; removed here)."""
+    model = obj.pop(llm.MODEL_KEY, None) if isinstance(obj, dict) else None
+    return LogEntry(stage=stage, ms=ms, detail=model or get_settings().nvidia_model)
 
 
 async def respond_text(kind: str, payload: Any, mode: dict[str, bool], query: str = "") -> tuple[dict, LogEntry]:
     flags = [k for k, v in mode.items() if v] or ["normal"]
     user = f"KIND: {kind}\nMODE: {', '.join(flags)}\nUSER_ASKED: {query}\nDATA:\n{untrusted(payload)}"
     obj, ms = await llm.chat_json("llm_respond", prompts.RESPOND_SYSTEM, user)
-    return obj, _log("llm_respond", ms)
+    return obj, _log("llm_respond", ms, obj)
 
 
 async def clean_product(data: Any) -> tuple[dict, LogEntry]:
@@ -125,12 +127,12 @@ async def clean_product(data: Any) -> tuple[dict, LogEntry]:
         prompts.CLEAN_PRODUCT_SYSTEM,
         untrusted(compact_product(product) if isinstance(product, dict) else product),
     )
-    return obj, _log("llm_clean_product", ms)
+    return obj, _log("llm_clean_product", ms, obj)
 
 
 async def summarize_reviews(data: Any) -> tuple[dict, LogEntry]:
     obj, ms = await llm.chat_json("llm_reviews", prompts.REVIEWS_SYSTEM, untrusted(payload_data(data)))
-    return obj, _log("llm_reviews", ms)
+    return obj, _log("llm_reviews", ms, obj)
 
 
 async def compare(products: list[Any], context: str | None = None) -> tuple[dict, LogEntry]:
@@ -139,7 +141,7 @@ async def compare(products: list[Any], context: str | None = None) -> tuple[dict
         raise ValueError("compare needs 2 or 3 products")
     user = f"CONTEXT: {context or 'none'}\nPRODUCTS:\n{untrusted(compacted[:3])}"
     obj, ms = await llm.chat_json("llm_compare", prompts.COMPARE_SYSTEM, user)
-    return obj, _log("llm_compare", ms)
+    return obj, _log("llm_compare", ms, obj)
 
 
 async def similar(base: Any, candidates: list[dict[str, Any]]) -> tuple[list[dict], LogEntry]:
@@ -152,12 +154,12 @@ async def similar(base: Any, candidates: list[dict[str, Any]]) -> tuple[list[dic
         idx = p.get("index") if isinstance(p, dict) else None
         if isinstance(idx, int) and 0 <= idx < len(candidates):
             picks.append({"item": candidates[idx], "reason_en": str(p.get("reason_en") or "")})
-    return picks[:3], _log("llm_similar", ms)
+    return picks[:3], _log("llm_similar", ms, obj)
 
 
 async def clean_ocr(text: str) -> tuple[dict, LogEntry]:
     obj, ms = await llm.chat_json("llm_ocr_clean", prompts.OCR_CLEAN_SYSTEM, untrusted(text))
-    return obj, _log("llm_ocr_clean", ms)
+    return obj, _log("llm_ocr_clean", ms, obj)
 
 
 async def _image_as_data_url(image_url: str) -> str:

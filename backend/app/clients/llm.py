@@ -19,6 +19,11 @@ log = logging.getLogger("saarathi.llm")
 # The free endpoint often answers 503 when busy, fast, and works a moment later: 4 tries cost about 2.5 s at worst.
 LLM_ATTEMPTS = 4
 
+# chat_json() puts the model that answered under this key; callers pop it for their log line.
+MODEL_KEY = "_model"
+# A text job's first model gets this long when another model can take over.
+FALLBACK_TIMEOUT_S = 25.0
+
 # Flipped off if the endpoint rejects reasoning_budget / chat_template_kwargs, so we stop sending them.
 _send_thinking = True
 
@@ -63,11 +68,17 @@ def extract_json(text: str) -> dict[str, Any] | None:
     return None
 
 
-def _body(messages: list[dict[str, Any]]) -> dict[str, Any]:
+def text_models() -> list[str]:
+    """NVIDIA_TEXT_MODEL first, then NVIDIA_MODEL as the fallback (no duplicates)."""
+    s = get_settings()
+    return list(dict.fromkeys(m for m in (s.nvidia_text_model, s.nvidia_model) if m))
+
+
+def _body(messages: list[dict[str, Any]], model: str | None = None) -> dict[str, Any]:
     s = get_settings()
     budget = max(0, s.llm_reasoning_budget)
     body: dict[str, Any] = {
-        "model": s.nvidia_model,
+        "model": model or s.nvidia_model,
         "messages": messages,
         "temperature": s.llm_temperature,
         "top_p": 0.95,
@@ -82,9 +93,10 @@ def _body(messages: list[dict[str, Any]]) -> dict[str, Any]:
     return body
 
 
-async def chat(stage: str, messages: list[dict[str, Any]], timeout: float | None = None) -> tuple[str, int]:
+async def chat(stage: str, messages: list[dict[str, Any]], timeout: float | None = None,
+               model: str | None = None) -> tuple[str, int]:
     """One completion. Returns (answer text without thinking, ms). `timeout` (s) replaces LLM_TIMEOUT_S and is not
-    retried on expiry: callers that pass one have their own deadline."""
+    retried on expiry: callers that pass one have their own deadline. `model` defaults to NVIDIA_MODEL."""
     global _send_thinking
     s = get_settings()
     key = s.nvidia_api_key.get_secret_value()
@@ -95,7 +107,7 @@ async def chat(stage: str, messages: list[dict[str, Any]], timeout: float | None
     try:
         r, ms = await http.post(
             stage, url, timeout=timeout or s.llm_timeout_s, attempts=LLM_ATTEMPTS,
-            retry_timeouts=timeout is None, headers=headers, json=_body(messages),
+            retry_timeouts=timeout is None, headers=headers, json=_body(messages, model),
         )
     except UpstreamError as e:
         rejected = "reasoning_budget" in e.message or "chat_template_kwargs" in e.message
@@ -104,7 +116,7 @@ async def chat(stage: str, messages: list[dict[str, Any]], timeout: float | None
             _send_thinking = False
             r, ms = await http.post(
                 stage, url, timeout=timeout or s.llm_timeout_s, attempts=LLM_ATTEMPTS,
-                retry_timeouts=timeout is None, headers=headers, json=_body(messages),
+                retry_timeouts=timeout is None, headers=headers, json=_body(messages, model),
             )
         else:
             raise
@@ -124,23 +136,46 @@ def _user_content(user: str, images: list[str] | None) -> Any:
     return [{"type": "text", "text": user}, *({"type": "image_url", "image_url": {"url": u}} for u in images)]
 
 
-async def chat_json(stage: str, system: str, user: str, images: list[str] | None = None,
-                    timeout: float | None = None) -> tuple[dict[str, Any], int]:
-    """Ask for a JSON object. Retries once with a nudge if the answer doesn't parse. Returns (object, total ms)."""
-    messages: list[dict[str, Any]] = [
-        {"role": "system", "content": system},
-        {"role": "user", "content": _user_content(user, images)},
-    ]
-    answer, ms = await chat(stage, messages, timeout)
+async def _json_once(stage: str, messages: list[dict[str, Any]], timeout: float | None,
+                     model: str) -> tuple[dict[str, Any], int]:
+    answer, ms = await chat(stage, messages, timeout, model)
     obj = extract_json(answer)
     if obj is not None:
         return obj, ms
-    messages += [{"role": "assistant", "content": answer}, {"role": "user", "content": JSON_NUDGE}]
-    answer, ms2 = await chat(stage, messages, timeout)
+    messages = [*messages, {"role": "assistant", "content": answer}, {"role": "user", "content": JSON_NUDGE}]
+    answer, ms2 = await chat(stage, messages, timeout, model)
     obj = extract_json(answer)
     if obj is None:
         raise UpstreamError(stage, f"answer was not JSON: {answer[:120]}")
     return obj, ms + ms2
+
+
+async def chat_json(stage: str, system: str, user: str, images: list[str] | None = None,
+                    timeout: float | None = None, model: str | None = None) -> tuple[dict[str, Any], int]:
+    """Ask for a JSON object. Retries once with a nudge if the answer doesn't parse. Returns (object, total ms); the
+    object also carries the model that answered under MODEL_KEY.
+
+    Images go to NVIDIA_MODEL (the vision model). Text goes to `model`, or down text_models(): if the first model
+    fails or takes over FALLBACK_TIMEOUT_S, the next one gets the same question.
+    """
+    messages: list[dict[str, Any]] = [
+        {"role": "system", "content": system},
+        {"role": "user", "content": _user_content(user, images)},
+    ]
+    models = [model] if model else [get_settings().nvidia_model] if images else text_models()
+    error: UpstreamError | None = None
+    for i, m in enumerate(models):
+        more = i < len(models) - 1
+        try:
+            obj, ms = await _json_once(stage, messages, timeout or (FALLBACK_TIMEOUT_S if more else None), m)
+        except UpstreamError as e:
+            error = e
+            log.warning("%s: %s failed (%s)%s", stage, m, e.message, "; trying the next model" if more else "")
+            continue
+        obj[MODEL_KEY] = m
+        return obj, ms
+    assert error is not None
+    raise error
 
 
 async def chat_text(stage: str, system: str, user: str, images: list[str] | None = None) -> tuple[str, int]:

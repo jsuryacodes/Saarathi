@@ -16,7 +16,7 @@ The backend sits between the voice website (`apps/web`) and two outside services
 | English → Telugu / Hindi                                                  | Bhashini **MT**                                                                       |
 | Text → speech                                                             | Bhashini **TTS**, one model per language                                              |
 | Image text → English                                                      | Bhashini **OCR**                                                                      |
-| Understand the request, clean / analyse / compare data, write the reply   | **NVIDIA NIM**, `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning` (text and images)    |
+| Understand the request, clean / analyse / compare data, write the reply   | **NVIDIA NIM**: Nemotron 3 Super for text (~1 s), Nemotron Nano Omni for images and as the text fallback (§3) |
 
 The **Chrome extension** still does all the browsing on Amazon.in. The backend never touches Amazon. It tells the web app _which extension command to run_, then turns the extension's result into short spoken answers.
 
@@ -71,7 +71,8 @@ The extension then asks its own `task.needs_user {kind: "confirm_action"}`. Beca
 
 | Setting (`.env`)       | Default                                         | Notes                                                                                    |
 | ---------------------- | ----------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| `NVIDIA_MODEL`         | `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning` | Omni model: text and images                                                              |
+| `NVIDIA_MODEL`         | `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning` | Omni model: images (vision), and the fallback for text jobs                               |
+| `NVIDIA_TEXT_MODEL`    | `nvidia/nemotron-3-super-120b-a12b`             | Text jobs go here first. Empty = `NVIDIA_MODEL` for everything                            |
 | `NVIDIA_BASE_URL`      | `https://integrate.api.nvidia.com/v1`           | OpenAI-compatible `/chat/completions`                                                    |
 | `LLM_REASONING_BUDGET` | `0`                                             | **`0` = thinking off (keep it).** A number turns thinking on with that budget            |
 | `LLM_ANSWER_TOKENS`    | `1536`                                          | `max_tokens` (plus the budget, if any)                                                   |
@@ -86,7 +87,11 @@ The extension then asks its own `task.needs_user {kind: "confirm_action"}`. Beca
 | Thinking on, budget 256 | n/a | 103 s, 5,542 tokens | No answer at all: the budget was ignored |
 | **Thinking off (default)** | **4–5 s** | 10 s with the LLM, **0 s with the template** | Good JSON |
 
-**Understanding has a deadline:** live, one hung call held a voice turn for 120 s (the 60 s `LLM_TIMEOUT_S`, retried). `llm_understand` now gets 20 s, is not retried on timeout, and is hedged: a second request goes out after 8 s and the first answer wins (`UNDERSTAND_TIMEOUT_S`, `UNDERSTAND_HEDGE_S` in `services/agent.py`; `hedged()` lives in `clients/http.py`). Worst case about 28 s before the spoken "connection is slow". Analysis calls keep `LLM_TIMEOUT_S`.
+**Two models (measured 2026-10-11, same key).** Nemotron 3 Super answered the understanding prompt in **0.7–1.5 s** (Telugu, Hindi, English, "add the second one", "yes") while the omni model took 4–5 s, and it kept answering while the omni model hung (25 s timeouts). So text jobs go to `NVIDIA_TEXT_MODEL` first and fall back to `NVIDIA_MODEL` when it fails or takes over 25 s (`llm.text_models()`, `FALLBACK_TIMEOUT_S`); images always go to `NVIDIA_MODEL`. Every log line names the model that answered. Other text models on the key were no better: `nemotron-3.5-lightning-30b-a3b` timed out, `nemotron-nano-3-30b-a3b` is not enabled for the account.
+
+**The LLM names the transcript, code copies it.** Super stopped in the middle of copying a Telugu transcript back (`finish_reason: stop`, broken JSON, three times out of three), and the omni model once slipped a Tamil word into its copy. `UNDERSTAND_SYSTEM` now asks for `"chosen": "te"`, and `agent._chosen()` fills `chosen_transcript` from the real transcript. The response field is unchanged.
+
+**Understanding has a deadline:** live, one hung call held a voice turn for 120 s (the 60 s `LLM_TIMEOUT_S`, retried). `llm_understand` now gets 20 s, is not retried on timeout, and is hedged: after 4 s the other model gets the same question and the first answer wins (`UNDERSTAND_TIMEOUT_S`, `UNDERSTAND_HEDGE_S` in `services/agent.py`; `hedged()` lives in `clients/http.py`). Worst case about 24 s before the spoken "connection is slow". Analysis calls keep `LLM_TIMEOUT_S`.
 
 The free endpoint also returns `503 ResourceExhausted` when it is busy, often several times in a row (seen live: three 503s, then a 200). Those come back within a second, so the LLM client tries up to 4 times with a 0.4 / 0.8 / 1.2 s pause (`LLM_ATTEMPTS` in `clients/llm.py`); Bhashini calls still retry once.
 
@@ -122,7 +127,7 @@ All bodies are JSON unless marked _form_. Errors are `{"detail": "..."}` with **
 
 ### `GET /health`
 
-`{ok, bhashini_token_set, nvidia_key_set, missing_model_ids[], llm_model, languages}`. Never contains the keys.
+`{ok, bhashini_token_set, nvidia_key_set, missing_model_ids[], llm_model, llm_text_model, languages}`. Never contains the keys.
 
 ### `GET /audio/<lang>/<key>.wav`
 
@@ -395,7 +400,7 @@ Copy `.env.example` to `.env`. **Never commit `.env`** (ignored by both `backend
 | `NVIDIA_API_KEY`                                                                     | ✅       | none                                                        |
 | `ASR_TE/HI/EN`, `TTS_TE/HI/EN`, `MT_EN_TE`, `MT_EN_HI`, `OCR_EN`                     | ✅       | none (your sandbox model IDs)                               |
 | `BHASHINI_BASE_URL`                                                                  |          | `https://canvas.iiit.ac.in/sandboxbeprod`                   |
-| `NVIDIA_BASE_URL`, `NVIDIA_MODEL`, `LLM_REASONING_BUDGET`, `LLM_ANSWER_TOKENS`, `LLM_TEMPERATURE` | | see §3                                         |
+| `NVIDIA_BASE_URL`, `NVIDIA_MODEL`, `NVIDIA_TEXT_MODEL`, `LLM_REASONING_BUDGET`, `LLM_ANSWER_TOKENS`, `LLM_TEMPERATURE` | | see §3                                         |
 | `TTS_GENDER`                                                                         |          | `female`                                                    |
 | `TTS_TIMEOUT_S`, `TTS_PARALLEL`, `MT_PARALLEL`                                       |          | `30`, `1`, `3` (see §6)                                     |
 | `LLM_SEARCH_REPLY`                                                                   |          | `false` (see §3)                                            |
@@ -450,6 +455,7 @@ Add a line for every change: date, who, what, and any contract change.
 | 2026-10-11 | voice   | **Live voice loop** (`packages/voice-client`, `apps/voice`). Backend changes the live run asked for: `GET /audio/<lang>/<key>.wav` serves `baked_audio/`; LLM retries 503/429 up to 4 times (`LLM_ATTEMPTS`), Bhashini still once; MT calls are hedged after 1.5 s and chunk 1's TTS overlaps the remaining MT (Hindi search reply 13 s → 4 s); spoken search answer is shorter ("Here are the best 5 of 19 products." and "…, 4.2 stars, 2646 reviews." per option; the display keeps the long form); CORS default adds `http://localhost:5176`; the spoken budget (numbers.py) now wins over the LLM's, min == max keeps the ceiling, and `sort` is dropped for `relevance` or `rating` + `minRating`. No request/response shape changes. 41 offline tests. |
 | 2026-10-11 | ext     | **Reviews and similar** switched on: default `EXTENSION_CAPABILITIES` adds `get_reviews,get_similar`; `similar` uses the result's `data.base` when no product was read out yet; `REVIEWS_SYSTEM` now explains the `aspects` counts ("828 of 1,122 positive") and to trust them over single reviews. No request/response shape changes. 44 offline tests. |
 | 2026-10-11 | ext     | `llm_understand`: 20 s deadline, no retry on timeout, hedged after 8 s (a hung call had held a turn for 120 s); `hedged()` moved to `clients/http.py`; `http.post(retry_timeouts=)`, `llm.chat(…, timeout=)`. 46 offline tests. |
+| 2026-10-11 | ext     | **Text model chain:** `NVIDIA_TEXT_MODEL` (default `nvidia/nemotron-3-super-120b-a12b`, ~1 s) first, `NVIDIA_MODEL` (omni) for images and as the fallback; understanding hedges across the two after 4 s; log lines name the model that answered; `/health` adds `llm_text_model`. `UNDERSTAND_SYSTEM` returns `chosen` (a transcript key) and code fills `chosen_transcript`. No request/response shape changes. 48 offline tests. |
 | 2026-10-11 | backend | Baked all 21 fixed prompts (7 × te/hi/en, 22.05 kHz mono, 2–10 s) into `backend/baked_audio/` (git-ignored; re-run `python -m scripts.bake_prompts` to regenerate). |
 
 ## 10. Known gaps and things to verify

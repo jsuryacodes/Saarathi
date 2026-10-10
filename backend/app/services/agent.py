@@ -37,10 +37,10 @@ from app.services import analyze, lang as langs, numbers, speech
 from app.session import CONFIRM_WINDOW_S, PendingAction, Session
 
 # The understanding call is what the user waits for in silence. Live, one hung NVIDIA call held a turn for 120 s
-# (60 s timeout, retried). So it gets 20 s, no retry on timeout, and a second request after 8 s (first answer wins):
-# at worst about 28 s before "the connection is slow".
+# (60 s timeout, retried). So it gets 20 s, no retry on timeout, and after 4 s the other model gets the same
+# question (first answer wins). The text model usually answers in about 1 s.
 UNDERSTAND_TIMEOUT_S = 20.0
-UNDERSTAND_HEDGE_S = 8.0
+UNDERSTAND_HEDGE_S = 4.0
 
 LOCK_CONFIDENCE = 0.7
 UNLOCK_CONFIDENCE = 0.5
@@ -97,6 +97,19 @@ def parse_understanding(obj: dict[str, Any]) -> Understanding:
     u = Understanding(**fields, slots=Slots(**slots))
     u.lang_confidence = min(1.0, max(0.0, u.lang_confidence))
     return u
+
+
+def _chosen(obj: dict[str, Any], u: Understanding, transcripts: dict[str, str]) -> str:
+    """The transcript the LLM picked, copied by code. The LLM names it ("chosen": "te") instead of copying it: live,
+    one model stopped in the middle of copying Telugu text (broken JSON) and another slipped a Tamil word into it."""
+    key = obj.get("chosen")
+    if isinstance(key, str) and key in transcripts:
+        return transcripts[key]
+    if u.detected_lang in transcripts:
+        return transcripts[u.detected_lang]
+    if len(transcripts) == 1:
+        return next(iter(transcripts.values()))
+    return u.chosen_transcript
 
 
 def _context(session: Session) -> str:
@@ -232,13 +245,19 @@ async def understand(session: Session, *, audio: bytes | None = None, text: str 
 
     # 2. LLM #1 reads the transcripts (Telugu/Hindi directly: the sandbox has no te→en / hi→en MT).
     user = _context(session) + "\nTRANSCRIPTS:\n" + "\n".join(f'{k}: "{v}"' for k, v in transcripts.items())
+    models = llm.text_models()
+
+    def ask(model: str):
+        return llm.chat_json("llm_understand", prompts.UNDERSTAND_SYSTEM, user, timeout=UNDERSTAND_TIMEOUT_S,
+                             model=model)
+
     try:
-        obj, ms = await hedged(
-            lambda: llm.chat_json("llm_understand", prompts.UNDERSTAND_SYSTEM, user, timeout=UNDERSTAND_TIMEOUT_S),
-            UNDERSTAND_HEDGE_S,
-        )
-        log.append(LogEntry(stage="llm_understand", ms=ms, detail=get_settings().nvidia_model))
+        # The fast text model first; if it hasn't answered after UNDERSTAND_HEDGE_S, the other model gets the same
+        # question and the first good answer wins.
+        obj, ms = await hedged(lambda: ask(models[0]), UNDERSTAND_HEDGE_S, second=lambda: ask(models[-1]))
+        log.append(LogEntry(stage="llm_understand", ms=ms, detail=str(obj.pop(llm.MODEL_KEY, models[0]))))
         u = parse_understanding(obj)
+        u.chosen_transcript = _chosen(obj, u, transcripts)
     except UpstreamError as e:
         log.append(LogEntry(stage="llm_understand", ms=0, detail=f"failed: {e.message}"))
         only = next(iter(transcripts.values()))

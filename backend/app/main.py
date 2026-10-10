@@ -106,6 +106,7 @@ async def health():
         "nvidia_key_set": bool(s.nvidia_api_key.get_secret_value()),
         "missing_model_ids": s.missing_models(),
         "llm_model": s.nvidia_model,
+        "llm_text_model": s.nvidia_text_model or s.nvidia_model,
         "languages": list(LANGS),
     }
 

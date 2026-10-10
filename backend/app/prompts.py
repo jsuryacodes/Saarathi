@@ -28,7 +28,7 @@ Return ONLY this JSON object:
 {{
   "detected_lang": "te" | "hi" | "en" | "unknown",
   "lang_confidence": number 0..1,
-  "chosen_transcript": "the transcript you used, verbatim",
+  "chosen": "te" | "hi" | "en" | "typed",   // the KEY of the transcript you used; never copy its text
   "normalized_query_en": "what the user wants, in plain English",
   "intent": one of the intents below,
   "slots": {{

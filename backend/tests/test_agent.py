@@ -250,8 +250,8 @@ async def test_understanding_is_hedged_when_the_llm_hangs(fake, monkeypatch):
 
     calls = []
 
-    async def chat_json(stage, system, user, images=None, timeout=None):
-        calls.append(timeout)
+    async def chat_json(stage, system, user, images=None, timeout=None, model=None):
+        calls.append((timeout, model))
         if len(calls) == 1:
             await asyncio.sleep(5)  # the first request hangs
         return understanding("search", lang="en", query="phone"), 100
@@ -263,4 +263,15 @@ async def test_understanding_is_hedged_when_the_llm_hangs(fake, monkeypatch):
     r = await agent.understand(s, text="phone")
     assert r.commands[0].params == {"query": "phone"}
     assert asyncio.get_running_loop().time() - started < 1
-    assert calls == [agent.UNDERSTAND_TIMEOUT_S, agent.UNDERSTAND_TIMEOUT_S]
+    # The duplicate goes to the other model (text model first, the omni model second).
+    assert calls == [(agent.UNDERSTAND_TIMEOUT_S, "nvidia/nemotron-3-super-120b-a12b"),
+                     (agent.UNDERSTAND_TIMEOUT_S, "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning")]
+
+
+async def test_the_llm_names_the_transcript_and_code_copies_it(fake):
+    # Live: one model stopped mid-way through copying Telugu text; another slipped a Tamil word into its copy.
+    s = sessions.create()
+    fake.understanding = {**understanding("search", lang="te", query="phone"), "chosen": "te"}
+    fake.understanding.pop("chosen_transcript")
+    r = await agent.understand(s, audio=b"RIFF")
+    assert r.understanding.chosen_transcript == fake.asr_text["te"]

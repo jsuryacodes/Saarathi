@@ -67,15 +67,16 @@ async def post(stage: str, url: str, *, timeout: float, attempts: int = 2, retry
     raise UpstreamError(stage, last)
 
 
-async def hedged(make, after: float):
+async def hedged(make, after: float, second=None):
     """Tail-latency guard ("The Tail at Scale"): if make()'s call isn't done after `after` s, start a second one and
     return whichever succeeds first. Only for cheap, idempotent calls that the service can serve in parallel (MT),
-    never for TTS, which the sandbox serves one at a time."""
+    never for TTS, which the sandbox serves one at a time. `second`, if given, makes the duplicate instead
+    (e.g. the same question to another model)."""
     first = asyncio.ensure_future(make())
     done, _ = await asyncio.wait({first}, timeout=after)
     if done:
         return first.result()
-    pending = {first, asyncio.ensure_future(make())}
+    pending = {first, asyncio.ensure_future((second or make)())}
     error: BaseException | None = None
     while pending:
         done, pending = await asyncio.wait(pending, return_when=asyncio.FIRST_COMPLETED)

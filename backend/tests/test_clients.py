@@ -8,6 +8,11 @@ from app.clients import bhashini, llm
 from app.clients.http import UpstreamError, close
 
 
+def _plain(obj):
+    """chat_json's object without the model it came from."""
+    return {k: v for k, v in obj.items() if k != llm.MODEL_KEY}
+
+
 async def _no_sleep(_s):
     return None
 
@@ -100,7 +105,7 @@ async def test_llm_strips_thinking_and_turns_thinking_off():
         200, json=_completion('<think>the user wants {a phone}</think>Sure: {"intent": "search", "n": "a}b"}')
     )
     obj, _ = await llm.chat_json("llm_understand", "sys", "user")
-    assert obj == {"intent": "search", "n": "a}b"}
+    assert _plain(obj) == {"intent": "search", "n": "a}b"}
     body = json.loads(route.calls.last.request.content)
     assert body["chat_template_kwargs"] == {"enable_thinking": False}  # default: thinking off
     assert "reasoning_budget" not in body and body["max_tokens"] == 1536
@@ -114,7 +119,7 @@ async def test_llm_retries_once_when_answer_is_not_json():
                      httpx.Response(200, json=_completion('{"intent": "search"}'))]
     )
     obj, _ = await llm.chat_json("llm_understand", "sys", "user")
-    assert obj == {"intent": "search"}
+    assert _plain(obj) == {"intent": "search"}
     assert json.loads(route.calls.last.request.content)["messages"][-1]["content"] == llm.JSON_NUDGE
 
 
@@ -127,7 +132,7 @@ async def test_llm_rides_out_a_busy_endpoint(monkeypatch):
                      httpx.Response(200, json=_completion('{"intent": "search"}'))]
     )
     obj, _ = await llm.chat_json("llm_understand", "sys", "user")
-    assert obj == {"intent": "search"} and route.call_count == llm.LLM_ATTEMPTS
+    assert _plain(obj) == {"intent": "search"} and route.call_count == llm.LLM_ATTEMPTS
 
 
 @respx.mock
@@ -137,7 +142,7 @@ async def test_llm_drops_budget_if_endpoint_rejects_it():
                      httpx.Response(200, json=_completion('{"ok": true}'))]
     )
     obj, _ = await llm.chat_json("llm_smoke", "sys", "user")
-    assert obj == {"ok": True}
+    assert _plain(obj) == {"ok": True}
     sent = json.loads(route.calls.last.request.content)
     assert "reasoning_budget" not in sent and "chat_template_kwargs" not in sent
 
@@ -154,10 +159,31 @@ def test_pasted_keys_are_cleaned(monkeypatch):
 async def test_llm_with_a_deadline_does_not_retry_a_timeout(monkeypatch):
     # Live: a hung NVIDIA call held a voice turn for 120 s (60 s timeout, then the same again).
     route = respx.post("https://nim.test/v1/chat/completions").mock(side_effect=httpx.ReadTimeout("slow"))
+    omni = "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning"
     with pytest.raises(UpstreamError, match="ReadTimeout"):
-        await llm.chat_json("llm_understand", "sys", "user", timeout=0.1)
+        await llm.chat_json("llm_understand", "sys", "user", timeout=0.1, model=omni)
     assert route.call_count == 1
     route.reset()
     with pytest.raises(UpstreamError):
-        await llm.chat_json("llm_respond", "sys", "user")  # no deadline: one retry, as before
+        await llm.chat_json("llm_respond", "sys", "user", model=omni)  # no deadline: one retry, as before
     assert route.call_count == 2
+
+
+@respx.mock
+async def test_text_jobs_fall_back_to_the_other_model_and_images_use_the_vision_model():
+    def answer(request):
+        model = json.loads(request.content)["model"]
+        if model == "nvidia/nemotron-3-super-120b-a12b":
+            return httpx.Response(400, text="model unavailable")
+        return httpx.Response(200, json=_completion('{"ok": true}'))
+
+    route = respx.post("https://nim.test/v1/chat/completions").mock(side_effect=answer)
+    obj, _ = await llm.chat_json("llm_reviews", "sys", "user")
+    assert obj == {"ok": True, llm.MODEL_KEY: "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning"}
+    assert [json.loads(c.request.content)["model"] for c in route.calls] == [
+        "nvidia/nemotron-3-super-120b-a12b", "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning"]
+
+    route.reset()
+    await llm.chat_json("llm_image", "sys", "describe", images=["data:image/png;base64,AA"])
+    assert [json.loads(c.request.content)["model"] for c in route.calls] == [
+        "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning"]
