@@ -1,0 +1,40 @@
+from fastapi.testclient import TestClient
+
+from app.main import app
+
+from .conftest import search_result, understanding
+
+client = TestClient(app)
+
+
+def test_health_reports_keys_without_leaking_them():
+    r = client.get("/health")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["bhashini_token_set"] and body["nvidia_key_set"] and body["missing_model_ids"] == []
+    assert "test-nvidia-key" not in r.text and "test-bhashini-token" not in r.text
+
+
+def test_full_turn_over_http(fake):
+    sid = client.post("/api/session").json()["session_id"]
+    fake.understanding = understanding("search", lang="en", query="phone", budget_max_inr=15000)
+    u = client.post("/api/understand", data={"session_id": sid}, files={"audio": ("a.wav", b"RIFF", "audio/wav")})
+    assert u.status_code == 200, u.text
+    assert u.json()["commands"][0]["params"] == {"query": "phone", "maxPrice": 15000}
+
+    r = client.post("/api/respond", json={"session_id": sid, "intent": "search", "extension_result": search_result()})
+    assert r.status_code == 200, r.text
+    assert r.json()["chunks"] and r.json()["lang"] == "en"
+
+
+def test_bad_input_is_400():
+    assert client.post("/api/understand", data={"session_id": "nope", "text": "hi"}).status_code == 400
+    sid = client.post("/api/session").json()["session_id"]
+    assert client.post("/api/understand", data={"session_id": sid}).status_code == 400
+    assert client.post("/api/translate", json={"target_lang": "ta", "text_en": "hi"}).status_code == 400
+    assert client.post("/api/analyze/image", json={"image_url": "https://evil.test/x.png"}).status_code == 400
+
+
+def test_prompts_have_every_key_in_three_languages():
+    p = client.get("/api/prompts").json()
+    assert len(p) == 7 and all(set(v) == {"te", "hi", "en"} for v in p.values())
