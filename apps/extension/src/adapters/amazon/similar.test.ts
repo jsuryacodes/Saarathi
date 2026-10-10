@@ -4,7 +4,7 @@ import { loadFixture } from './fixtures';
 import { parseSearch } from './parseSearch';
 import { titleHead } from './relevance';
 import { reviewsSummary, similarSummary } from './summarize';
-import { selectSimilar, similarSearch } from './similar';
+import { sameKind, selectSimilar, similarSearch } from './similar';
 import type { RawItem } from './parseSearch';
 import type { Item, ReviewsResult } from '@saarathi/protocol';
 
@@ -106,5 +106,25 @@ describe('similarSummary', () => {
       'Here are 2 alternatives to the Motorola G57 Power 5G. The top one is the Redmi 15C 5G at ₹12999, rated 4.1.',
     );
     expect(similarSummary('Motorola G57', [])).toMatch(/couldn't find good alternatives/);
+  });
+});
+
+describe('sameKind (live: "In-Ear Headphones" mixed earbuds, wired earphones and neckbands)', () => {
+  const base = 'realme Buds T310 True Wireless in-Ear Earbuds with 46dB Hybrid ANC';
+  it.each([
+    ['OnePlus Nord Buds 3r TWS Earbuds up to 54 Hours Playback', true],
+    ['GOBOULT Mustang Torq Wireless in Ear Earbuds with 60H Playtime', true],
+    ['Apple EarPods (USB-C)', true], // says nothing either way: kept, the backend's LLM decides
+    ['Sony IER-EX15C Wired in Ear Type C Headphones', false],
+    ['OnePlus Bullets Wireless Z3 in Ear Neckband with 12.4Mm Drivers', false],
+  ])('%s → %s', (candidate, same) => expect(sameKind(base, candidate)).toBe(same));
+
+  it('asks Amazon for wireless ones when the product is wireless', () => {
+    expect(similarSearch({ title: base, price: price(1899) }, 'In-Ear Headphones').query).toBe(
+      'wireless In-Ear Headphones',
+    );
+    expect(similarSearch({ title: 'Motorola G57 Power 5G', price: price(1899) }, 'Smartphones').query).toBe(
+      'Smartphones',
+    );
   });
 });
