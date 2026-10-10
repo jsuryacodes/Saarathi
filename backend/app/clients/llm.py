@@ -82,8 +82,9 @@ def _body(messages: list[dict[str, Any]]) -> dict[str, Any]:
     return body
 
 
-async def chat(stage: str, messages: list[dict[str, Any]]) -> tuple[str, int]:
-    """One completion. Returns (answer text without thinking, ms)."""
+async def chat(stage: str, messages: list[dict[str, Any]], timeout: float | None = None) -> tuple[str, int]:
+    """One completion. Returns (answer text without thinking, ms). `timeout` (s) replaces LLM_TIMEOUT_S and is not
+    retried on expiry: callers that pass one have their own deadline."""
     global _send_thinking
     s = get_settings()
     key = s.nvidia_api_key.get_secret_value()
@@ -93,7 +94,8 @@ async def chat(stage: str, messages: list[dict[str, Any]]) -> tuple[str, int]:
     headers = {"Authorization": f"Bearer {key}", "Accept": "application/json"}
     try:
         r, ms = await http.post(
-            stage, url, timeout=s.llm_timeout_s, attempts=LLM_ATTEMPTS, headers=headers, json=_body(messages)
+            stage, url, timeout=timeout or s.llm_timeout_s, attempts=LLM_ATTEMPTS,
+            retry_timeouts=timeout is None, headers=headers, json=_body(messages),
         )
     except UpstreamError as e:
         rejected = "reasoning_budget" in e.message or "chat_template_kwargs" in e.message
@@ -101,7 +103,8 @@ async def chat(stage: str, messages: list[dict[str, Any]]) -> tuple[str, int]:
             log.warning("endpoint rejected the thinking controls; sending without them")
             _send_thinking = False
             r, ms = await http.post(
-                stage, url, timeout=s.llm_timeout_s, attempts=LLM_ATTEMPTS, headers=headers, json=_body(messages)
+                stage, url, timeout=timeout or s.llm_timeout_s, attempts=LLM_ATTEMPTS,
+                retry_timeouts=timeout is None, headers=headers, json=_body(messages),
             )
         else:
             raise
@@ -121,18 +124,19 @@ def _user_content(user: str, images: list[str] | None) -> Any:
     return [{"type": "text", "text": user}, *({"type": "image_url", "image_url": {"url": u}} for u in images)]
 
 
-async def chat_json(stage: str, system: str, user: str, images: list[str] | None = None) -> tuple[dict[str, Any], int]:
+async def chat_json(stage: str, system: str, user: str, images: list[str] | None = None,
+                    timeout: float | None = None) -> tuple[dict[str, Any], int]:
     """Ask for a JSON object. Retries once with a nudge if the answer doesn't parse. Returns (object, total ms)."""
     messages: list[dict[str, Any]] = [
         {"role": "system", "content": system},
         {"role": "user", "content": _user_content(user, images)},
     ]
-    answer, ms = await chat(stage, messages)
+    answer, ms = await chat(stage, messages, timeout)
     obj = extract_json(answer)
     if obj is not None:
         return obj, ms
     messages += [{"role": "assistant", "content": answer}, {"role": "user", "content": JSON_NUDGE}]
-    answer, ms2 = await chat(stage, messages)
+    answer, ms2 = await chat(stage, messages, timeout)
     obj = extract_json(answer)
     if obj is None:
         raise UpstreamError(stage, f"answer was not JSON: {answer[:120]}")

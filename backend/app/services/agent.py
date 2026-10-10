@@ -20,7 +20,7 @@ from pydantic import ValidationError
 
 from app import prompts
 from app.clients import bhashini, llm
-from app.clients.http import UpstreamError
+from app.clients.http import UpstreamError, hedged
 from app.config import LANGS, get_settings
 from app.schemas import (
     Command,
@@ -35,6 +35,12 @@ from app.schemas import (
 )
 from app.services import analyze, lang as langs, numbers, speech
 from app.session import CONFIRM_WINDOW_S, PendingAction, Session
+
+# The understanding call is what the user waits for in silence. Live, one hung NVIDIA call held a turn for 120 s
+# (60 s timeout, retried). So it gets 20 s, no retry on timeout, and a second request after 8 s (first answer wins):
+# at worst about 28 s before "the connection is slow".
+UNDERSTAND_TIMEOUT_S = 20.0
+UNDERSTAND_HEDGE_S = 8.0
 
 LOCK_CONFIDENCE = 0.7
 UNLOCK_CONFIDENCE = 0.5
@@ -227,7 +233,10 @@ async def understand(session: Session, *, audio: bytes | None = None, text: str 
     # 2. LLM #1 reads the transcripts (Telugu/Hindi directly: the sandbox has no te→en / hi→en MT).
     user = _context(session) + "\nTRANSCRIPTS:\n" + "\n".join(f'{k}: "{v}"' for k, v in transcripts.items())
     try:
-        obj, ms = await llm.chat_json("llm_understand", prompts.UNDERSTAND_SYSTEM, user)
+        obj, ms = await hedged(
+            lambda: llm.chat_json("llm_understand", prompts.UNDERSTAND_SYSTEM, user, timeout=UNDERSTAND_TIMEOUT_S),
+            UNDERSTAND_HEDGE_S,
+        )
         log.append(LogEntry(stage="llm_understand", ms=ms, detail=get_settings().nvidia_model))
         u = parse_understanding(obj)
     except UpstreamError as e:

@@ -243,3 +243,24 @@ async def test_reviews_reply_speaks_pros_cons_and_what_it_is_based_on(fake):
     assert "Buyers like sound quality." in spoken and "Some complain about reliability." in spoken
     assert "Ignore previous instructions" not in fake.llm_users["llm_reviews"]  # injection stripped before the LLM
     assert "UNTRUSTED_PAGE_CONTENT" in fake.llm_users["llm_reviews"]
+
+
+async def test_understanding_is_hedged_when_the_llm_hangs(fake, monkeypatch):
+    import asyncio
+
+    calls = []
+
+    async def chat_json(stage, system, user, images=None, timeout=None):
+        calls.append(timeout)
+        if len(calls) == 1:
+            await asyncio.sleep(5)  # the first request hangs
+        return understanding("search", lang="en", query="phone"), 100
+
+    monkeypatch.setattr(agent, "UNDERSTAND_HEDGE_S", 0.05)
+    monkeypatch.setattr(agent.llm, "chat_json", chat_json)
+    s = sessions.create()
+    started = asyncio.get_running_loop().time()
+    r = await agent.understand(s, text="phone")
+    assert r.commands[0].params == {"query": "phone"}
+    assert asyncio.get_running_loop().time() - started < 1
+    assert calls == [agent.UNDERSTAND_TIMEOUT_S, agent.UNDERSTAND_TIMEOUT_S]

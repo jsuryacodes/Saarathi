@@ -148,3 +148,16 @@ def test_pasted_keys_are_cleaned(monkeypatch):
     monkeypatch.setenv("NVIDIA_API_KEY", '  "Bearer nvapi-abc123"  ')
     get_settings.cache_clear()
     assert get_settings().nvidia_api_key.get_secret_value() == "nvapi-abc123"
+
+
+@respx.mock
+async def test_llm_with_a_deadline_does_not_retry_a_timeout(monkeypatch):
+    # Live: a hung NVIDIA call held a voice turn for 120 s (60 s timeout, then the same again).
+    route = respx.post("https://nim.test/v1/chat/completions").mock(side_effect=httpx.ReadTimeout("slow"))
+    with pytest.raises(UpstreamError, match="ReadTimeout"):
+        await llm.chat_json("llm_understand", "sys", "user", timeout=0.1)
+    assert route.call_count == 1
+    route.reset()
+    with pytest.raises(UpstreamError):
+        await llm.chat_json("llm_respond", "sys", "user")  # no deadline: one retry, as before
+    assert route.call_count == 2

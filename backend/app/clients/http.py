@@ -35,11 +35,13 @@ def _retryable(status: int) -> bool:
     return status == 429 or status >= 500
 
 
-async def post(stage: str, url: str, *, timeout: float, attempts: int = 2, **kwargs) -> tuple[httpx.Response, int]:
+async def post(stage: str, url: str, *, timeout: float, attempts: int = 2, retry_timeouts: bool = True,
+               **kwargs) -> tuple[httpx.Response, int]:
     """POST with retries. Returns (response, elapsed ms). Raises UpstreamError; never includes headers (keys).
 
-    A network error (including a timeout) is retried once. 429 and 5xx are retried up to `attempts` times in all,
-    with a short growing pause: NVIDIA's free endpoint answers "503 ResourceExhausted" within a second when busy,
+    A network error is retried once, and so is a timeout unless retry_timeouts is False (a caller with its own
+    deadline, like the voice turn, would rather fail fast than wait twice). 429 and 5xx are retried up to
+    `attempts` times in all, with a short growing pause: NVIDIA's free endpoint answers "503 ResourceExhausted" within a second when busy,
     and usually works a moment later.
     """
     started = time.perf_counter()
@@ -52,7 +54,7 @@ async def post(stage: str, url: str, *, timeout: float, attempts: int = 2, **kwa
             r = await client().post(url, timeout=timeout, **kwargs)
         except httpx.TransportError as e:
             last = f"network error ({type(e).__name__})"
-            if network_retried:
+            if network_retried or (not retry_timeouts and isinstance(e, httpx.TimeoutException)):
                 break
             network_retried = True
             continue
@@ -63,3 +65,25 @@ async def post(stage: str, url: str, *, timeout: float, attempts: int = 2, **kwa
             raise UpstreamError(stage, f"HTTP {r.status_code}: {r.text[:200]}")
         return r, int((time.perf_counter() - started) * 1000)
     raise UpstreamError(stage, last)
+
+
+async def hedged(make, after: float):
+    """Tail-latency guard ("The Tail at Scale"): if make()'s call isn't done after `after` s, start a second one and
+    return whichever succeeds first. Only for cheap, idempotent calls that the service can serve in parallel (MT),
+    never for TTS, which the sandbox serves one at a time."""
+    first = asyncio.ensure_future(make())
+    done, _ = await asyncio.wait({first}, timeout=after)
+    if done:
+        return first.result()
+    pending = {first, asyncio.ensure_future(make())}
+    error: BaseException | None = None
+    while pending:
+        done, pending = await asyncio.wait(pending, return_when=asyncio.FIRST_COMPLETED)
+        for t in done:
+            if t.exception() is None:
+                for p in pending:
+                    p.cancel()
+                return t.result()
+            error = t.exception()
+    assert error is not None
+    raise error
