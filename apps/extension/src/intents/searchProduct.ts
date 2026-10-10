@@ -1,11 +1,13 @@
 import { DEFAULTS, type Item, type SearchResult } from '@saarathi/protocol';
 import type { PageKind } from '../adapters/amazon/detect';
 import type { RawItem } from '../adapters/amazon/parseSearch';
-import { filterItems } from '../adapters/amazon/relevance';
-import { describeSearch, spokenTitle } from '../adapters/amazon/summarize';
+import { rankItems } from '../adapters/amazon/rank';
+import { collapseVariants, dropAccessories, filterItems } from '../adapters/amazon/relevance';
+import { describeSearch, searchSummary, spokenTitle } from '../adapters/amazon/summarize';
 import { searchUrl } from '../adapters/amazon/urls';
 import { TIMEOUTS } from '../config';
 import { TaskError } from '../core/events';
+import { log } from '../core/logger';
 import type { SearchPage } from '../core/messages';
 import { isAgentTabOpen, openInAgentTab, sendToTab } from '../core/tabs';
 import type { IntentHandler } from '../core/taskRunner';
@@ -25,16 +27,10 @@ function failOn(kind: PageKind, what: string): void {
   }
 }
 
-const toItem = (raw: RawItem, rank: number): Item => ({
-  ...raw,
-  rank,
-  spokenTitle: spokenTitle(raw.title),
-  score: 0, // ranking arrives in PR #4; for now items keep Amazon's order
-  reasons: [],
-});
-
 export const searchProduct: IntentHandler<'search_product'> = async (intent, ctx) => {
   const what = describeSearch(intent);
+  const limit = intent.limit ?? DEFAULTS.limit;
+  const maxPages = intent.maxPages ?? DEFAULTS.maxPages;
   const filters: SearchResult['filters'] = {
     minPrice: intent.minPrice,
     maxPrice: intent.maxPrice,
@@ -43,33 +39,89 @@ export const searchProduct: IntentHandler<'search_product'> = async (intent, ctx
     sort: intent.sort,
     includeSponsored: intent.includeSponsored ?? DEFAULTS.includeSponsored,
   };
+  const select = (raw: RawItem[], f = filters) =>
+    collapseVariants(dropAccessories(filterItems(raw, f), intent.query));
 
   if (!isAgentTabOpen()) ctx.progress('opening_site', 'Opening Amazon.');
   ctx.progress('searching', `Searching Amazon for ${what}.`);
   const tabId = await openInAgentTab(searchUrl(intent), ctx.signal);
-
-  const page = await sendToTab<SearchPage>(tabId, { cmd: 'readSearch', timeoutMs: TIMEOUTS.waitFor });
+  const first = await sendToTab<SearchPage>(tabId, { cmd: 'readSearch', timeoutMs: TIMEOUTS.waitFor });
   ctx.signal.throwIfAborted();
-  failOn(page.kind, what);
+  failOn(first.kind, what);
 
-  ctx.progress('reading_results', 'Reading the results.');
-  const kept = filterItems(page.items, filters);
-  const items = kept.slice(0, intent.limit ?? DEFAULTS.limit).map((r, i) => toItem(r, i + 1));
-  const top = items[0];
+  ctx.progress('reading_results', `Reading ${first.items.length} results.`);
+  const raw = [...first.items];
+  let pagesRead = 1;
+  let degraded = false;
+
+  // Pages 2..maxPages, in parallel, only when page 1 left too few candidates.
+  if (select(raw).length < limit * 2 && maxPages > 1) {
+    ctx.progress('reading_more_pages', 'Reading more results.');
+    const urls = Array.from({ length: maxPages - 1 }, (_, i) => searchUrl(intent, i + 2));
+    const more = await sendToTab<SearchPage[]>(tabId, {
+      cmd: 'fetchSearchPages',
+      urls,
+      timeoutMs: TIMEOUTS.pageFetch,
+    });
+    ctx.signal.throwIfAborted();
+    for (const page of more) {
+      if (page.kind === 'results') {
+        raw.push(...page.items);
+        pagesRead++;
+      } else if (page.kind !== 'no_results') {
+        degraded = true;
+        log('warn', 'extra search page failed', { taskId: ctx.taskId, url: page.href, kind: page.kind });
+      }
+    }
+  }
+
+  ctx.progress('ranking', 'Picking the best options.');
+  const kept = select(raw);
+  const items: Item[] = rankItems(kept, intent.maxPrice)
+    .slice(0, limit)
+    .map(({ item, score, reasons }, i) => ({
+      ...item,
+      rank: i + 1,
+      spokenTitle: spokenTitle(item.title),
+      score,
+      reasons,
+    }));
+
+  // For "Nothing under ₹5,000 matched. The cheapest was ₹6,499.": Amazon's URL filter hid everything
+  // over budget, so look at one unfiltered page sorted by price.
+  let cheapestOverBudget: number | undefined;
+  if (!items.length && intent.maxPrice !== undefined) {
+    const url = searchUrl({ ...intent, maxPrice: undefined, sort: 'price_low_high' });
+    const [page] = await sendToTab<SearchPage[]>(tabId, {
+      cmd: 'fetchSearchPages',
+      urls: [url],
+      timeoutMs: TIMEOUTS.pageFetch,
+    });
+    ctx.signal.throwIfAborted();
+    const maxPrice = intent.maxPrice;
+    const prices = select([...raw, ...(page?.items ?? [])], { ...filters, maxPrice: undefined })
+      .map((i) => i.price!.amount)
+      .filter((p) => p > maxPrice);
+    if (prices.length) cheapestOverBudget = Math.min(...prices);
+  }
 
   return {
-    status: items.length ? 'ok' : 'empty',
+    status: !items.length ? 'empty' : degraded ? 'partial' : 'ok',
     intent: 'search_product',
     data: {
       query: intent.query,
       filters,
-      totalSeen: page.items.length,
+      totalSeen: new Set(raw.map((i) => i.asin)).size,
       totalAfterFilter: kept.length,
-      pagesRead: 1,
+      pagesRead,
       items,
     },
-    summary: top
-      ? `I found ${kept.length} results for ${what}. The first is the ${top.spokenTitle} at ${top.price?.display}.`
-      : `Amazon showed ${page.items.length} results, but none matched ${what}.`,
+    summary: searchSummary({
+      what,
+      items,
+      total: kept.length,
+      maxPrice: intent.maxPrice,
+      cheapestOverBudget,
+    }),
   };
 };

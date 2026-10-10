@@ -1,10 +1,12 @@
-import type { SearchProductIntent } from '@saarathi/protocol';
+import type { Item, SearchProductIntent } from '@saarathi/protocol';
 import { formatInr } from './price';
+import { reviewsText } from './rank';
+import { specs, titleHead } from './relevance';
 
 /** "smartphone under ₹50,000, rated 4 stars or more" — speakable description of a search. */
 export function describeSearch(
   i: Pick<SearchProductIntent, 'query' | 'minPrice' | 'maxPrice' | 'minRating' | 'brand'>,
-) {
+): string {
   let s = i.brand ? `${i.brand} ${i.query}` : i.query;
   if (i.minPrice !== undefined && i.maxPrice !== undefined)
     s += ` between ${formatInr(i.minPrice)} and ${formatInr(i.maxPrice)}`;
@@ -14,5 +16,49 @@ export function describeSearch(
   return s;
 }
 
-/** ponytail: first " | " segment only. PR #4 replaces this with real shortening (≤ 12 words). */
-export const spokenTitle = (title: string) => title.split(' | ')[0]!.trim();
+const MAX_WORDS = 12;
+
+/**
+ * Short, voice-friendly title: model name + RAM/storage, at most 12 words.
+ * "Samsung Galaxy S23 FE 5G (Mint, 8GB, 128GB Storage) | ..." -> "Samsung Galaxy S23 FE 5G, 8 GB, 128 GB"
+ */
+export function spokenTitle(title: string): string {
+  const head = titleHead(title).split(/\s+/).slice(0, MAX_WORDS);
+  const squashed = head.join('').toLowerCase();
+  const extra = specs(title)
+    .filter((s) => !squashed.includes(s.replace(' ', '').toLowerCase()))
+    .slice(0, 2)
+    .slice(0, Math.max(0, Math.floor((MAX_WORDS - head.length) / 2)));
+  return [head.join(' '), ...extra].join(', ');
+}
+
+const WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
+const word = (n: number) => WORDS[n] ?? String(n);
+
+interface SummaryInput {
+  what: string;
+  items: Item[];
+  /** Matches after filtering, before cutting to `limit`. */
+  total: number;
+  maxPrice?: number;
+  /** Cheapest relevant item when everything was over budget. */
+  cheapestOverBudget?: number;
+}
+
+/** At most three plain sentences; the website may re-voice them. */
+export function searchSummary({ what, items, total, maxPrice, cheapestOverBudget }: SummaryInput): string {
+  const top = items[0];
+  if (!top) {
+    if (maxPrice !== undefined && cheapestOverBudget !== undefined)
+      return `Nothing under ${formatInr(maxPrice)} matched. The cheapest was ${formatInr(cheapestOverBudget)}. Should I raise the budget?`;
+    return `Nothing matched ${what}. Want to try different words or filters?`;
+  }
+  const found = total === 1 ? `I found one match for ${what}.` : `I found ${total} matches for ${what}.`;
+  const rating =
+    top.rating === undefined
+      ? ''
+      : `, rated ${top.rating}${top.reviewCount ? ` from ${reviewsText(top.reviewCount)}` : ''}`;
+  const pick = `The top pick is the ${top.spokenTitle} at ${top.price?.display ?? 'an unknown price'}${rating}.`;
+  if (items.length === 1) return `${found} ${pick}`;
+  return `${found} ${pick} Want me to read ${items.length === 2 ? 'both' : `all ${word(items.length)}`}?`;
+}
