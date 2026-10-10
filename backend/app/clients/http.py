@@ -1,5 +1,6 @@
-"""One shared httpx client and a retry helper (one retry on network errors, 429 and 5xx)."""
+"""One shared httpx client and a retry helper (one retry on network errors; 429 and 5xx retried with backoff)."""
 
+import asyncio
 import time
 
 import httpx
@@ -34,17 +35,28 @@ def _retryable(status: int) -> bool:
     return status == 429 or status >= 500
 
 
-async def post(stage: str, url: str, *, timeout: float, **kwargs) -> tuple[httpx.Response, int]:
-    """POST with one retry. Returns (response, elapsed ms). Raises UpstreamError; never includes headers (keys)."""
+async def post(stage: str, url: str, *, timeout: float, attempts: int = 2, **kwargs) -> tuple[httpx.Response, int]:
+    """POST with retries. Returns (response, elapsed ms). Raises UpstreamError; never includes headers (keys).
+
+    A network error (including a timeout) is retried once. 429 and 5xx are retried up to `attempts` times in all,
+    with a short growing pause: NVIDIA's free endpoint answers "503 ResourceExhausted" within a second when busy,
+    and usually works a moment later.
+    """
     started = time.perf_counter()
     last = ""
-    for attempt in range(2):
+    network_retried = False
+    for attempt in range(max(1, attempts)):
+        if attempt:
+            await asyncio.sleep(0.4 * attempt if last.startswith("HTTP") else 0)
         try:
             r = await client().post(url, timeout=timeout, **kwargs)
         except httpx.TransportError as e:
             last = f"network error ({type(e).__name__})"
+            if network_retried:
+                break
+            network_retried = True
             continue
-        if _retryable(r.status_code) and attempt == 0:
+        if _retryable(r.status_code) and attempt < attempts - 1:
             last = f"HTTP {r.status_code}"
             continue
         if r.status_code >= 400:

@@ -113,14 +113,15 @@ async def test_search_reply_is_a_template_by_default(fake):
     r = await agent.respond(s, RespondRequest(session_id=s.id, intent="search", extension_result=search_result()))
     assert "llm_respond" not in fake.llm_users  # no LLM call: instant
     spoken = " ".join(c.text for c in r.chunks)
-    assert spoken.startswith("There are 12 products for you. Here are the best 3. Option 1, Phone 1, 11000 rupees")
+    assert spoken.startswith("Here are the best 3 of 12 products. Option 1, Phone 1, 11000 rupees, 4.1 stars")
+    assert r.display.bullets[0].startswith("Option 1, Phone 1, 11000 rupees, rated 4.1 stars from")
 
 
 async def test_tts_modes(fake):
     s = sessions.create()
     req = dict(session_id=s.id, intent="search", extension_result=search_result())
     r = await agent.respond(s, RespondRequest(**req))  # default "first"
-    assert r.chunks[0].text == "There are 12 products for you."  # first chunk is one sentence: audio starts sooner
+    assert r.chunks[0].text == "Here are the best 3 of 12 products."  # first chunk is one sentence: audio starts sooner
     assert r.chunks[0].audio_url and not r.chunks[0].audio_pending
     assert len(r.chunks) > 1 and all(c.audio_pending and c.audio_url is None for c in r.chunks[1:])
     r = await agent.respond(s, RespondRequest(**req, tts="all"))

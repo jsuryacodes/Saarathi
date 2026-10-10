@@ -16,6 +16,9 @@ from app.config import get_settings
 
 log = logging.getLogger("saarathi.llm")
 
+# The free endpoint often answers 503 when busy, fast, and works a moment later: 4 tries cost about 2.5 s at worst.
+LLM_ATTEMPTS = 4
+
 # Flipped off if the endpoint rejects reasoning_budget / chat_template_kwargs, so we stop sending them.
 _send_thinking = True
 
@@ -89,13 +92,17 @@ async def chat(stage: str, messages: list[dict[str, Any]]) -> tuple[str, int]:
     url = f"{s.nvidia_base_url}/chat/completions"
     headers = {"Authorization": f"Bearer {key}", "Accept": "application/json"}
     try:
-        r, ms = await http.post(stage, url, timeout=s.llm_timeout_s, headers=headers, json=_body(messages))
+        r, ms = await http.post(
+            stage, url, timeout=s.llm_timeout_s, attempts=LLM_ATTEMPTS, headers=headers, json=_body(messages)
+        )
     except UpstreamError as e:
         rejected = "reasoning_budget" in e.message or "chat_template_kwargs" in e.message
         if _send_thinking and "HTTP 400" in e.message and rejected:
             log.warning("endpoint rejected the thinking controls; sending without them")
             _send_thinking = False
-            r, ms = await http.post(stage, url, timeout=s.llm_timeout_s, headers=headers, json=_body(messages))
+            r, ms = await http.post(
+                stage, url, timeout=s.llm_timeout_s, attempts=LLM_ATTEMPTS, headers=headers, json=_body(messages)
+            )
         else:
             raise
     try:

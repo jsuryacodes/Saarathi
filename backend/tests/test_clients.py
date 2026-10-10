@@ -8,6 +8,10 @@ from app.clients import bhashini, llm
 from app.clients.http import UpstreamError, close
 
 
+async def _no_sleep(_s):
+    return None
+
+
 @pytest.fixture(autouse=True)
 async def _fresh_client():
     yield
@@ -37,6 +41,15 @@ async def test_mt_retries_once_on_5xx():
     text, _, _ = await bhashini.translate("hi", "Hello")
     assert text == "नमस्ते" and route.call_count == 2
     assert json.loads(route.calls.last.request.content) == {"input_text": "Hello"}
+
+
+@respx.mock
+async def test_bhashini_gives_up_after_one_retry(monkeypatch):
+    monkeypatch.setattr("app.clients.http.asyncio.sleep", _no_sleep)
+    route = respx.post("https://sandbox.test/check_model_status_and_infer/mt-hi").respond(503)
+    with pytest.raises(UpstreamError, match="HTTP 503"):
+        await bhashini.translate("hi", "Hello")
+    assert route.call_count == 2
 
 
 @respx.mock
@@ -103,6 +116,18 @@ async def test_llm_retries_once_when_answer_is_not_json():
     obj, _ = await llm.chat_json("llm_understand", "sys", "user")
     assert obj == {"intent": "search"}
     assert json.loads(route.calls.last.request.content)["messages"][-1]["content"] == llm.JSON_NUDGE
+
+
+@respx.mock
+async def test_llm_rides_out_a_busy_endpoint(monkeypatch):
+    # The free NVIDIA endpoint answers 503 ResourceExhausted in bursts (seen live on 2026-10-11).
+    monkeypatch.setattr("app.clients.http.asyncio.sleep", _no_sleep)
+    route = respx.post("https://nim.test/v1/chat/completions").mock(
+        side_effect=[httpx.Response(503), httpx.Response(503), httpx.Response(429),
+                     httpx.Response(200, json=_completion('{"intent": "search"}'))]
+    )
+    obj, _ = await llm.chat_json("llm_understand", "sys", "user")
+    assert obj == {"intent": "search"} and route.call_count == llm.LLM_ATTEMPTS
 
 
 @respx.mock

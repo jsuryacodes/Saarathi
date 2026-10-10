@@ -443,11 +443,18 @@ def _links(items: list[dict[str, Any]]) -> list[dict[str, str]]:
     ]
 
 
-def _option_line(i: dict[str, Any]) -> str:
+def _option_line(i: dict[str, Any], spoken: bool = False) -> str:
+    """Display: "…, rated 4.2 stars from 2646 reviews." Spoken: "…, 4.2 stars, 2646 reviews." The spoken form is
+    shorter (sandbox TTS takes 5-10 s per chunk) and translates cleanly: the live Hindi MT turned "rated 4.2 stars
+    from 2646 reviews" into "4.2 stars were fixed from 2646 reviews"."""
     parts = [f"Option {i['rank']}, {i.get('title', '')}"]
     if i.get("price_inr") is not None:
         parts.append(_fmt_price(i["price_inr"]))
-    if i.get("rating") is not None:
+    if i.get("rating") is not None and spoken:
+        parts.append(f"{i['rating']} stars")
+        if i.get("review_count"):
+            parts.append(f"{i['review_count']} reviews")
+    elif i.get("rating") is not None:
         rc = f" from {i['review_count']} reviews" if i.get("review_count") else ""
         parts.append(f"rated {i['rating']} stars{rc}")
     if i.get("sponsored"):
@@ -489,8 +496,9 @@ def _search_template(total: int, items: list[dict[str, Any]]) -> list[str]:
     n = len(items)
     # Wording checked through the live MT: "matches" became cricket matches in Telugu, and a bare "cart" became
     # "car" (कार) in Hindi. Say "products" and "shopping cart".
-    head = f"There are {total} products for you. Here are the best {n}." if total > n else f"There are {n} products for you."
-    return [head, *(_option_line(i) for i in items),
+    # One opening sentence, not two: every sentence costs a TTS call.
+    head = f"Here are the best {n} of {total} products." if total > n else f"Here are {n} products."
+    return [head, *(_option_line(i, spoken=True) for i in items),
             "Which one would you like to hear more about, or add to your shopping cart?"]
 
 

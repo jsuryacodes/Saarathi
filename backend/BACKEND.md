@@ -86,7 +86,7 @@ The extension then asks its own `task.needs_user {kind: "confirm_action"}`. Beca
 | Thinking on, budget 256 | n/a | 103 s, 5,542 tokens | No answer at all: the budget was ignored |
 | **Thinking off (default)** | **4–5 s** | 10 s with the LLM, **0 s with the template** | Good JSON |
 
-The free endpoint also returns `503 ResourceExhausted` when it is busy; the client retries once.
+The free endpoint also returns `503 ResourceExhausted` when it is busy, often several times in a row (seen live: three 503s, then a 200). Those come back within a second, so the LLM client tries up to 4 times with a 0.4 / 0.8 / 1.2 s pause (`LLM_ATTEMPTS` in `clients/llm.py`); Bhashini calls still retry once.
 
 With the budget at `0`, `clients/llm.py` sends `chat_template_kwargs: {"enable_thinking": false}`. With a budget, it sends a top-level `"reasoning_budget": N`, the form in NVIDIA's own build.nvidia.com sample (which uses 16384 and `max_tokens` 65536: far too slow for voice). If the endpoint rejects either field with a 400, the client stops sending it for the rest of the run. Images go in the user message as `{"type": "image_url", "image_url": {"url": ...}}`. It strips `<think>…</think>`, pulls the first JSON object out of the answer (ignoring braces inside strings), and retries once with "reply with only JSON" if parsing fails. Bad individual fields (an unknown intent, `"lots"` as a budget) are dropped, not fatal (`agent.parse_understanding`).
 
@@ -121,6 +121,10 @@ All bodies are JSON unless marked _form_. Errors are `{"detail": "..."}` with **
 ### `GET /health`
 
 `{ok, bhashini_token_set, nvidia_key_set, missing_model_ids[], llm_model, languages}`. Never contains the keys.
+
+### `GET /audio/<lang>/<key>.wav`
+
+The pre-recorded fixed prompts from `baked_audio/` (`scripts/bake_prompts.py`; the folder is git-ignored, so bake once per machine). Use it as the `play_first` audio: no need to copy the WAVs into the web app. Missing folder → 404, and the startup log says so.
 
 ### `POST /api/session`
 
@@ -172,7 +176,7 @@ Response (`UnderstandResponse`):
 
 **Client rule:**
 
-1. If `play_first` is set, play `public/audio/<lang>/<play_first>.wav` (caption: `/api/prompts`).
+1. If `play_first` is set, play `GET /audio/<lang>/<play_first>.wav` (caption: `/api/prompts`). If there are also `commands`, start them right away: don't wait for the prompt to finish.
 2. If `reply` is set, play its chunks (it may be empty, meaning `play_first` was the whole answer). The turn is done.
 3. Otherwise run every entry in `commands` on the extension (`startTask({ name, ...params })`) and call `/api/respond`.
 4. Apply `local_action`: `set_speed` sets `audio.playbackRate = speed`; `stop` stops audio and cancels any running task.
@@ -258,6 +262,8 @@ The backend emits commands in **exactly** the shape `packages/protocol` accepts.
 | repeat / help / cancel / deny / set_speed / explain_simpler / change_language / clarify | `reply` | none | n/a |
 
 "The second one" resolves against the last search (or similar) results, which the backend remembers from `/api/respond`. `/api/respond` finds the product list under `data.items` (also `results`, `products`, `top`, `candidates`); each item needs `asin`, `title`/`spokenTitle`, `price`, `rating` (`analyze.extract_items`).
+
+**Ready-made:** `@saarathi/voice-client` (`packages/voice-client`, guide in `docs/VOICE.md`) implements this whole section (VAD capture, turn loop, confirm auto-answer, chunk playback with prefetch, barge-in, greeting loop) and `apps/voice` is a working page on it. The sketch below shows what it does.
 
 ### Minimal turn loop (TypeScript sketch)
 
@@ -366,6 +372,7 @@ The web app needs **no** API keys: it only knows `VITE_BACKEND_URL`. (`apps/web/
 - **Tokens:** the key file lists a token next to every model. If they are all the same, set only `BHASHINI_ACCESS_TOKEN`. If they differ, set per-model overrides (`ASR_TE_TOKEN`, `MT_EN_HI_TOKEN`, `TTS_EN_TOKEN`, `OCR_EN_TOKEN`, …); each call uses its own token if set, else the shared one (`Settings.bhashini_token`).
 - **Response shape (confirmed live 2026-10-11):** `{"status": "success", "message": "...", "data": {<field>: ...}, "code": 200}` with ASR → `data.recognized_text`, MT → `data.output_text`, TTS → `data.s3_url` (a WAV on S3). OCR's field (`decoded_text`?) is not confirmed yet. `clients/bhashini.py` still searches a list of keys and, if none match, names the keys it saw.
 - **Measured latencies (2026-10-11):** MT 0.3–2.3 s · ASR 0.8 s warm (8 s on a cold first call) · TTS English 1.4 s, Hindi 1.5 s, **Telugu 2–10 s** per chunk. TTS requests are effectively served one at a time: 3 in parallel took about 20 s each and one timed out. So TTS runs one call at a time (`TTS_PARALLEL=1`) with a 30 s timeout (`TTS_TIMEOUT_S`), and replies use `tts: "first"` (§4).
+- **Tail latency (measured 2026-10-11):** most MT calls take 0.3–2 s, but about one in ten takes 7 s or more, and a reply waits for its slowest sentence (one Hindi search reply took 13 s, 7 of them for a single sentence). So `speech.py` **hedges** each MT call: if it isn't back after 1.5 s (`MT_HEDGE_S`), a duplicate goes out and the first answer wins. With `tts: "first"`, chunk 1's TTS starts as soon as sentence 1 is translated, in parallel with the rest. Same reply afterwards: 4 s. TTS is never hedged (the sandbox serves it one at a time; duplicates would only queue). Hindi TTS for later chunks still took 5–10 s each, and one call returned 500 (the retry worked).
 - **MT quirks found live** (handled in code; keep them in mind when writing any English that will be spoken):
   - The Telugu MT **reorders sentences** inside a multi-sentence input ("Option 2" came out before "Option 1"), so `speech.py` translates **one sentence per call**.
   - "matches" became cricket matches in Telugu ("నేను 14 మ్యాచ్‌లు ఆడాను", I played 14 matches): say **"products"**.
@@ -390,7 +397,7 @@ Copy `.env.example` to `.env`. **Never commit `.env`** (ignored by both `backend
 | `TTS_GENDER`                                                                         |          | `female`                                                    |
 | `TTS_TIMEOUT_S`, `TTS_PARALLEL`, `MT_PARALLEL`                                       |          | `30`, `1`, `3` (see §6)                                     |
 | `LLM_SEARCH_REPLY`                                                                   |          | `false` (see §3)                                            |
-| `CORS_ORIGINS`                                                                       |          | `http://localhost:5173,http://localhost:5174`               |
+| `CORS_ORIGINS`                                                                       |          | `http://localhost:5173,http://localhost:5174,http://localhost:5176` |
 | `EXTENSION_CAPABILITIES`                                                             |          | `search_product,get_product_details,add_to_cart,get_cart`   |
 | `IMAGE_HOSTS`                                                                        |          | Amazon image CDN hosts                                      |
 
@@ -438,6 +445,7 @@ Add a line for every change: date, who, what, and any contract change.
 | 2026-10-11 | backend | **Contract:** aligned commands with `packages/protocol`: `search_product` uses `maxPrice`/`minPrice` (not `budgetMax`) and omits nulls; `add_to_cart` sends `quantity` only when > 1. Added `extension_error` and `capabilities` inputs, `display.links`, `local_action: "stop"`, intent `deny`. Model IDs are now required `.env` values (no defaults). |
 | 2026-10-11 | backend | Put the team's 9 sandbox model IDs in `backend/.env` (keys left for a human to paste). Added optional per-model Bhashini tokens (`<MODEL>_TOKEN`). NVIDIA client now sends `reasoning_budget` top-level, matching NVIDIA's sample. Added `backend/CLAUDE.md` with the documentation rules. 27 offline tests. |
 | 2026-10-11 | backend | **First live run** (keys pasted by a human; smoke test all OK: MT te/hi, TTS te/hi/en, ASR te/hi/en, NVIDIA). Fixes from what the live run showed: thinking **off** by default (understand 18 s → 4.5 s); search reply from a code template (32 s → instant); `services/numbers.py` budget parser (the LLM missed Telugu "under 15 thousand"); TTS one at a time with a 30 s timeout; **contract:** `tts` mode (`first`/`all`/`none`, default `first`) on `/api/respond`, `/api/understand`, `/api/speak`, and chunk fields `tts_lang`, `audio_pending`; MT one sentence per call (Telugu MT reordered sentences); spoken wording "products" and "shopping cart" (MT turned them into cricket matches and a car). Keys are cleaned of pasted quotes and a `Bearer ` prefix (the NVIDIA 401 "Invalid JWT serialization"). Smoke test feeds TTS audio back into ASR when no clip is given. 32 offline tests. Live Telugu turn: understand 4.5 s, reply audible after 3.2 s. |
+| 2026-10-11 | voice   | **Live voice loop** (`packages/voice-client`, `apps/voice`). Backend changes the live run asked for: `GET /audio/<lang>/<key>.wav` serves `baked_audio/`; LLM retries 503/429 up to 4 times (`LLM_ATTEMPTS`), Bhashini still once; MT calls are hedged after 1.5 s and chunk 1's TTS overlaps the remaining MT (Hindi search reply 13 s → 4 s); spoken search answer is shorter ("Here are the best 5 of 19 products." and "…, 4.2 stars, 2646 reviews." per option; the display keeps the long form); CORS default adds `http://localhost:5176`. No request/response shape changes. 40 offline tests. |
 | 2026-10-11 | backend | Baked all 21 fixed prompts (7 × te/hi/en, 22.05 kHz mono, 2–10 s) into `backend/baked_audio/` (git-ignored; re-run `python -m scripts.bake_prompts` to regenerate). |
 
 ## 10. Known gaps and things to verify
