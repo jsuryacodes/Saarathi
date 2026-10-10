@@ -11,6 +11,7 @@ import {
 } from '../adapters/amazon/cart';
 import { detectPage } from '../adapters/amazon/detect';
 import { parseProduct } from '../adapters/amazon/parseProduct';
+import { categoryQuery, parseReviews } from '../adapters/amazon/parseReviews';
 import { parseSearch } from '../adapters/amazon/parseSearch';
 import { AMAZON_MATCHES, CART_URL, productUrl } from '../adapters/amazon/urls';
 import { TaskError } from '../core/events';
@@ -37,7 +38,10 @@ function readSearch(doc: Document, href: string): SearchPage {
 function readProduct(doc: Document, href: string, asin: string): ProductPage {
   const kind = detectPage(doc, href);
   const details = kind === 'product' ? parseProduct(doc, asin) : undefined;
-  return { kind, href, ...(details && { details }) };
+  if (!details) return { kind, href };
+  const reviews = parseReviews(doc, asin);
+  const category = categoryQuery(doc);
+  return { kind, href, details, ...(reviews && { reviews }), ...(category && { category }) };
 }
 
 function readCart(doc: Document, href: string): CartPage {

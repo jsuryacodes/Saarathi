@@ -38,7 +38,14 @@ export const TIMEOUTS = {
   pageFetch: 10_000,
   cartVerify: 10_000,
   /** Overall limit per task, excluding time spent waiting for the user. */
-  task: { search_product: 45_000, get_product_details: 30_000, add_to_cart: 45_000, get_cart: 30_000 },
+  task: {
+    search_product: 45_000,
+    get_product_details: 30_000,
+    add_to_cart: 45_000,
+    get_cart: 30_000,
+    get_reviews: 30_000,
+    get_similar: 45_000,
+  },
   /** How long the user gets to sign in / pass a CAPTCHA / enter an OTP in the Amazon tab. */
   handoff: 180_000,
   /** How long a yes/no confirmation waits. */

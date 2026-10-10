@@ -4,6 +4,7 @@ import type {
   ErrorPayload,
   IntentName,
   ProductDetails,
+  ReviewsResult,
   Stage,
 } from '@saarathi/protocol';
 import type { PageKind } from '../adapters/amazon/detect';
@@ -56,6 +57,10 @@ export interface ProductPage {
   href: string;
   /** Set when kind is 'product'. */
   details?: ProductDetails;
+  /** What buyers say (product page sections only). Set when kind is 'product'. */
+  reviews?: ReviewsResult;
+  /** Search words for "the same kind of product", from the breadcrumb trail ("Smartphones"). */
+  category?: string;
 }
 
 export interface CartState {

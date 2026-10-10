@@ -16,6 +16,8 @@ The website and extension talk directly in the same browser (no server). The con
 | `get_product_details` | Price, stock, rating, seller, key features and specs for one product.                                                                             |
 | `add_to_cart`         | Asks the user to confirm, adds it, declines protection-plan offers, verifies the cart. Never checks out.                                          |
 | `get_cart`            | Reads the cart back.                                                                                                                              |
+| `get_reviews`         | What buyers say: star breakdown, Amazon's "Customers say" summary and topics (828 of 1,122 positive about quality), top 8 reviews.                |
+| `get_similar`         | Alternatives: the same kind of product within ±25% of the price, ranked, never the same model in another colour or size.                          |
 
 Safety is enforced in code: every click goes through `guardClick` (no Buy Now / checkout / pay / sign-in, ever), every navigation through a URL guard, and sign-in, OTP and CAPTCHA pages are handed to the user, never filled in.
 
