@@ -1,0 +1,210 @@
+import { useState, type CSSProperties, type Dispatch } from 'react';
+import type { Event, PipelineTurn, Results as ResultsData, Turn } from '../state/machine';
+
+const count = (n: number) => n.toLocaleString('en-IN');
+
+/** "You can say…": up to 3 phrases for this moment; clicking one sends it as a typed turn. */
+export function Suggestions({ phrases, dispatch }: { phrases: string[]; dispatch: Dispatch<Event> }) {
+  if (!phrases.length) return null;
+  return (
+    <section className="say" aria-labelledby="h-say">
+      <h2 id="h-say">You can say</h2>
+      <ul>
+        {phrases.map((p) => (
+          <li key={p}>
+            <button type="button" className="phrase" onClick={() => dispatch({ type: 'TEXT', text: p })}>
+              “{p}”
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/** Search results as a numbered list (one h3 per product), or a comparison as a real table. */
+export function Results({ results }: { results: ResultsData }) {
+  return (
+    <section className="results" aria-labelledby="h-results">
+      <h2 id="h-results">{results.heading}</h2>
+      {results.kind === 'list' ? (
+        <ol className="items">
+          {results.items.map((it) => (
+            <li key={it.asin}>
+              <h3>
+                <span className="n">{it.rank}</span> {it.spokenTitle}
+              </h3>
+              <p className="facts">
+                {it.price && <span className="price">{it.price.display}</span>}
+                {it.rating !== undefined && <span>{it.rating.toFixed(1)} stars</span>}
+                {it.reviewCount !== undefined && <span>{count(it.reviewCount)} reviews</span>}
+              </p>
+              {it.reasons.length > 0 && <p className="why">{it.reasons.join(' · ')}</p>}
+              <a href={it.url} target="_blank" rel="noopener noreferrer">
+                Open on Amazon.in<span className="vh"> (opens in a new tab)</span>
+              </a>
+            </li>
+          ))}
+        </ol>
+      ) : (
+        <div className="table-wrap" role="region" aria-labelledby="cmp-cap" tabIndex={0}>
+          <table>
+            <caption id="cmp-cap">{results.table.caption}</caption>
+            <thead>
+              <tr>
+                {results.table.columns.map((c, i) =>
+                  i === 0 && !c ? (
+                    <td key={i} />
+                  ) : (
+                    <th key={i} scope="col">
+                      {c}
+                    </th>
+                  ),
+                )}
+              </tr>
+            </thead>
+            <tbody>
+              {results.table.rows.map((row, r) => (
+                <tr key={r}>
+                  {row.map((cell, i) =>
+                    i === 0 ? (
+                      <th key={i} scope="row">
+                        {cell}
+                      </th>
+                    ) : (
+                      <td key={i}>{cell}</td>
+                    ),
+                  )}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {results.table.summary_en && <p className="why">{results.table.summary_en}</p>}
+        </div>
+      )}
+    </section>
+  );
+}
+
+/**
+ * The conversation as a transcript, newest last. aria-live is off: Saarathi's own voice reads every reply, so the
+ * screen reader shouldn't read it a second time (brief §6). The headings let screen-reader users jump through it.
+ */
+export function Conversation({ turns, showEnglish }: { turns: Turn[]; showEnglish: boolean }) {
+  return (
+    <section className="conv" aria-labelledby="h-conv">
+      <h2 id="h-conv">Conversation</h2>
+      <div className="log" role="log" aria-live="off">
+        {turns.map((t, i) => (
+          <article key={i} className="turn">
+            <h3>{t.who === 'user' ? 'You said' : 'Saarathi said'}</h3>
+            <p className="said" lang={t.lang}>
+              {t.text}
+            </p>
+            {showEnglish && t.who === 'saarathi' && t.textEn && t.lang !== 'en' && (
+              <p className="said-en" lang="en">
+                {t.textEn}
+              </p>
+            )}
+          </article>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+/** For users with speech or hearing impairments, and for testing: sent as `text` to /api/understand. */
+export function TypedInput({ dispatch }: { dispatch: Dispatch<Event> }) {
+  const [text, setText] = useState('');
+  return (
+    <form
+      className="typed"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!text.trim()) return;
+        dispatch({ type: 'TEXT', text: text.trim() });
+        setText('');
+      }}
+    >
+      <label htmlFor="typed">Type instead of speaking</label>
+      <div className="typed-row">
+        <input
+          id="typed"
+          type="text"
+          autoComplete="off"
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+        />
+        <button className="btn" type="submit">
+          Send
+        </button>
+      </div>
+    </form>
+  );
+}
+
+/** Per turn: every step and how long it took, and the English the model wrote beside what the user heard. */
+export function BehindTheScenes(props: { pipeline: PipelineTurn[]; open: boolean; onToggle: () => void }) {
+  return (
+    <section className="bts" aria-labelledby="h-bts">
+      <h2 id="h-bts">
+        <button
+          type="button"
+          className="disclose"
+          aria-expanded={props.open}
+          aria-controls="bts-body"
+          onClick={props.onToggle}
+        >
+          Behind the scenes
+        </button>
+      </h2>
+      <div id="bts-body" hidden={!props.open}>
+        {!props.pipeline.length && (
+          <p>Nothing yet. After your first request, each step and its timing appears here.</p>
+        )}
+        {props.pipeline.map((t) => {
+          const max = Math.max(1, ...t.steps.map((s) => s.ms));
+          return (
+            <div key={t.n} className="bts-turn">
+              <h3>
+                Turn {t.n}: <span lang={t.heard.lang}>{t.heard.text}</span>
+              </h3>
+              <table className="timeline">
+                <caption className="vh">Steps for turn {t.n}, with how long each took</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Step</th>
+                    <th scope="col">Time</th>
+                    <th scope="col">What happened</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {t.steps.map((s, i) => (
+                    <tr key={i} style={{ '--ms': s.ms, '--max': max } as CSSProperties}>
+                      <th scope="row">{s.label}</th>
+                      <td>{(s.ms / 1000).toFixed(1)} s</td>
+                      <td>{s.detail}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              {t.pairs.length > 0 && (
+                <>
+                  <h4>What Saarathi thought, and what you heard</h4>
+                  <dl className="pairs">
+                    {t.pairs.map((p, i) => (
+                      <div key={i}>
+                        <dt lang="en">{p.en}</dt>
+                        <dd lang={p.lang}>{p.text}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                </>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
