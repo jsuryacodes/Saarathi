@@ -1,12 +1,51 @@
 import { useState, type CSSProperties } from 'react';
+import { MODE_OPTIONS, type Modes } from '../modes';
 import type { PipelineTurn, Results as ResultsData, Turn } from '../state/machine';
 import type { Actions } from '../voice/controller';
-import { CompareCards, steady, SummaryCards } from './Access';
 
 const count = (n: number) => n.toLocaleString('en-IN');
 
+/** The shopping-mode choice at the start of a session (BACKEND.md §2): tick, or say the numbers. */
+export function ModeChoice(props: { modes: Modes; onChange: (m: Modes) => void; act: Actions }) {
+  const { modes, onChange, act } = props;
+  return (
+    <section className="modes" aria-labelledby="h-modes">
+      <h2 id="h-modes">How do you want to shop?</h2>
+      <div>
+        <p>Choose one or more, or say the numbers: “one and three”.</p>
+        <ul className="mode-list">
+          {MODE_OPTIONS.map((o) => (
+            <li key={o.mode}>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={modes[o.mode]}
+                  onChange={(e) => onChange({ ...modes, [o.mode]: e.target.checked })}
+                />
+                <span>
+                  {o.n}. {o.title}{' '}
+                  <span className="mode-in">
+                    <span lang="te">{o.te}</span> · <span lang="hi">{o.hi}</span>
+                  </span>
+                </span>
+              </label>
+            </li>
+          ))}
+        </ul>
+        <button
+          className="btn"
+          type="button"
+          onClick={() => act.finishChoosing(MODE_OPTIONS.filter((o) => modes[o.mode]).map((o) => o.mode))}
+        >
+          Start shopping
+        </button>
+      </div>
+    </section>
+  );
+}
+
 /** "You can say…": up to 3 phrases for this moment; clicking one sends it as a typed turn. */
-export function Suggestions({ phrases, act, large }: { phrases: string[]; act: Actions; large?: boolean }) {
+export function Suggestions({ phrases, act }: { phrases: string[]; act: Actions }) {
   if (!phrases.length) return null;
   return (
     <section className="say" aria-labelledby="h-say">
@@ -14,11 +53,7 @@ export function Suggestions({ phrases, act, large }: { phrases: string[]; act: A
       <ul>
         {phrases.map((p) => (
           <li key={p}>
-            <button
-              type="button"
-              className={large ? 'key big phrase-key' : 'phrase'}
-              onClick={() => (large ? steady(() => act.say(p)) : act.say(p))}
-            >
+            <button type="button" className="phrase" onClick={() => act.say(p)}>
               “{p}”
             </button>
           </li>
@@ -28,20 +63,13 @@ export function Suggestions({ phrases, act, large }: { phrases: string[]; act: A
   );
 }
 
-/**
- * Search results as a numbered list (one h3 per product), or a comparison as a real table. `plain` (guided shopping)
- * shows every product as a plain-language summary card with large keys, and a comparison as cards above its table.
- */
-export function Results({ results, plain, act }: { results: ResultsData; plain?: boolean; act: Actions }) {
+/** Search results as a numbered list (one h3 per product), or a comparison as a real table. */
+export function Results({ results }: { results: ResultsData }) {
   return (
     <section className="results" aria-labelledby="h-results">
       <h2 id="h-results">{results.heading}</h2>
       {results.kind === 'bullets' ? (
-        <div className={plain ? 'card plain-bullets' : undefined}>
-          <Bullets bullets={results.bullets} links={results.links} />
-        </div>
-      ) : results.kind === 'list' && plain ? (
-        <SummaryCards items={results.items} act={act} />
+        <Bullets bullets={results.bullets} links={results.links} />
       ) : results.kind === 'list' ? (
         <ol className="items">
           {results.items.map((it) => (
@@ -62,42 +90,39 @@ export function Results({ results, plain, act }: { results: ResultsData; plain?:
           ))}
         </ol>
       ) : (
-        <div className="compare">
-          {plain && <CompareCards table={results.table} act={act} />}
-          <div className="table-wrap" role="region" aria-labelledby="cmp-cap" tabIndex={0}>
-            <table>
-              <caption id="cmp-cap">{results.table.caption}</caption>
-              <thead>
-                <tr>
-                  {results.table.columns.map((c, i) =>
-                    i === 0 && !c ? (
-                      <td key={i} />
-                    ) : (
-                      <th key={i} scope="col">
-                        {c}
+        <div className="table-wrap" role="region" aria-labelledby="cmp-cap" tabIndex={0}>
+          <table>
+            <caption id="cmp-cap">{results.table.caption}</caption>
+            <thead>
+              <tr>
+                {results.table.columns.map((c, i) =>
+                  i === 0 && !c ? (
+                    <td key={i} />
+                  ) : (
+                    <th key={i} scope="col">
+                      {c}
+                    </th>
+                  ),
+                )}
+              </tr>
+            </thead>
+            <tbody>
+              {results.table.rows.map((row, r) => (
+                <tr key={r}>
+                  {row.map((cell, i) =>
+                    i === 0 ? (
+                      <th key={i} scope="row">
+                        {cell}
                       </th>
+                    ) : (
+                      <td key={i}>{cell}</td>
                     ),
                   )}
                 </tr>
-              </thead>
-              <tbody>
-                {results.table.rows.map((row, r) => (
-                  <tr key={r}>
-                    {row.map((cell, i) =>
-                      i === 0 ? (
-                        <th key={i} scope="row">
-                          {cell}
-                        </th>
-                      ) : (
-                        <td key={i}>{cell}</td>
-                      ),
-                    )}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            {!plain && results.table.summary_en && <p className="why">{results.table.summary_en}</p>}
-          </div>
+              ))}
+            </tbody>
+          </table>
+          {results.table.summary_en && <p className="why">{results.table.summary_en}</p>}
         </div>
       )}
     </section>

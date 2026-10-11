@@ -35,10 +35,6 @@ const STATES = [
   'panel',
   'help',
   'settings',
-  'choosing',
-  'easy',
-  'guided',
-  'guided-compare',
 ];
 const WIDTHS = [1440, 1024, 390];
 const THEMES = ['light', 'dark'];
@@ -87,7 +83,7 @@ for (const state of STATES) {
     await shot({ state, theme: 'light' }, { width: 360, height: 225 }, `${state}-light-zoom400.png`, 4),
   );
 }
-for (const state of ['greeting', 'speaking', 'confirming', 'choosing'])
+for (const state of ['greeting', 'speaking', 'confirming'])
   results.push(
     await shot(
       { state, theme: 'light', lang: 'hi' },
@@ -128,9 +124,6 @@ const KEY = [
 ];
 await board('board-light', KEY, 'light', 1440);
 await board('board-dark', KEY, 'dark', 1440);
-// The shopping modes: the choice, easy control (hands-free, large keys), guided (cards, steps).
-await board('board-modes', ['choosing', 'easy', 'guided', 'guided-compare'], 'light', 1440);
-await board('board-modes-phone', ['choosing', 'easy', 'guided', 'guided-compare'], 'light', 390);
 await board(
   'board-phone',
   ['start', 'listening', 'working', 'speaking', 'confirming', 'settings'],

@@ -45,7 +45,7 @@ export interface Voice {
   stop(): void;
   /** Typed input, a "You can say" phrase, or Yes / No. */
   say(text: string): void;
-  /** The "Start shopping" click on the shopping-mode choice: sends the ticked numbers, like a spoken answer. */
+  /** "Start shopping" on the mode choice: the ticked numbers, sent like a spoken answer ("1 and 3"). */
   finishChoosing(modes: ShoppingMode[]): void;
   /** R: the last answer again, from its cached audio. */
   repeat(): void;
@@ -68,16 +68,16 @@ export interface VoiceDeps {
   dispatch: (e: Event) => void;
   /** Settings changed by voice ("slower", "Hindi"), to save and show. */
   onSettings: (patch: Partial<Settings>) => void;
-  /** Start every session with the shopping-mode choice (modes.ts). */
+  /** Start every session with the shopping-mode choice (BACKEND.md §2). */
   chooseModes?: boolean;
   /** The modes the user said ("one and three"); [] = "done", keep what is ticked. */
   onModes?: (modes: ShoppingMode[]) => void;
 }
 
 const FIRST = ['Phones under 15,000', 'Earphones under 2,000', 'What can you do?'];
-/** While choosing shopping modes: answers the backend reads in code (backend/app/services/modes.py). */
+/** While choosing modes: answers the backend reads in code (backend/app/services/modes.py). */
 const CHOOSE = ['One', 'Two and three', 'All three'];
-/** Intents that don't end the mode choice: the user is still deciding. Any other request does (with what's ticked). */
+/** Intents that leave the mode choice open; any other request ends it with what is ticked. */
 const STILL_CHOOSING = ['clarify', 'repeat', 'help', 'set_speed', 'change_language', 'explain_simpler'];
 const SUGGESTIONS: Record<string, string[]> = {
   search: ['Tell me more about the second one', 'Compare the first two', 'Slower'],
@@ -236,7 +236,6 @@ export function connectVoice(deps: VoiceDeps): Voice {
     dispatch({ type: 'SUGGEST', phrases: FIRST });
   }
 
-  /** Typed input, a "You can say" phrase, Yes / No, or the clicked mode choice: a turn with `text`. */
   function sayText(text: string) {
     if (!text.trim()) return;
     typed = true;
@@ -320,7 +319,6 @@ export function connectVoice(deps: VoiceDeps): Voice {
       // Saying "Hindi" switches language; if one was chosen in settings, the setting follows the voice.
       if (chosen !== 'auto' && u.lang_locked && u.lang !== chosen) onSettings({ language: u.lang });
       const intent = u.understanding?.intent;
-      if (intent) dispatch({ type: 'INTENT', intent });
       if (choosing && intent === 'choose_modes') {
         deps.onModes?.((u.understanding!.slots.modes as ShoppingMode[] | undefined) ?? []);
         endChoosing();
@@ -418,8 +416,7 @@ export function connectVoice(deps: VoiceDeps): Voice {
       if (!applying) onSettings({ speed: r }); // "slower" / "faster", said out loud
     }),
     agent.on('error', (e) => {
-      // No server: the choice can't be confirmed, so shopping starts with what is ticked (already applied).
-      endChoosing();
+      endChoosing(); // no server to confirm the choice: shopping starts with what is ticked
       dispatch(
         e.kind === 'offline'
           ? { type: 'OFFLINE', problem: OFFLINE }
@@ -491,7 +488,7 @@ export function connectVoice(deps: VoiceDeps): Voice {
       started = true;
       dispatch({ type: 'START' });
       if (deps.chooseModes) {
-        // Every session starts with the shopping-mode choice, read out instead of the greeting.
+        // The mode choice is read out instead of the greeting, and the backend reads the answer as a choice.
         choosing = true;
         agent.greetingKey = 'choose_modes';
         agent.expect = 'modes';
@@ -534,8 +531,7 @@ export function connectVoice(deps: VoiceDeps): Voice {
     say: sayText,
     finishChoosing(modes) {
       if (!choosing) return;
-      // Sent like a spoken answer ("1 and 3", or "done"), so the backend confirms it in the user's language, in
-      // words written for that language; the reply's `choose_modes` closes the choice (see `understood`).
+      // Like a spoken answer, so the backend confirms it in the user's language; its choose_modes reply closes it.
       const numbers = MODE_OPTIONS.filter((o) => modes.includes(o.mode)).map((o) => o.n);
       sayText(numbers.length ? numbers.join(' and ') : 'done');
     },

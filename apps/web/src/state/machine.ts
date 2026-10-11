@@ -100,10 +100,8 @@ export interface AppState {
   extension: 'checking' | 'connected' | 'missing' | 'reload';
   /** Hands-free: the microphone is on and voice detection decides when the user talks. */
   handsfree: boolean;
-  /** The shopping-mode choice is on screen (start of the session, until chosen or a request is made). */
+  /** The shopping-mode choice is open (start of a session, until chosen or a request is made). */
   choosing?: boolean;
-  /** The last thing the user asked (backend intent): where the purchase guide is. */
-  lastIntent?: string;
   /** Saarathi's lines since the user last spoke, for the screen reader when it reads replies. */
   said: Line[];
 }
@@ -132,7 +130,6 @@ export type Event =
   | { type: 'EXTENSION'; status: AppState['extension'] }
   | { type: 'HANDSFREE'; on: boolean }
   | { type: 'CHOOSING'; on: boolean }
-  | { type: 'INTENT'; intent: string }
   | { type: 'LOG'; turn: PipelineTurn }
   | { type: 'DEV_SET'; state: AppState };
 
@@ -269,8 +266,6 @@ function update(state: AppState, e: Event): Partial<AppState> {
       return { handsfree: e.on };
     case 'CHOOSING':
       return { choosing: e.on };
-    case 'INTENT':
-      return { lastIntent: e.intent };
     case 'LOG':
       return { pipeline: [...state.pipeline.filter((t) => t.n !== e.turn.n), e.turn] };
     default:
