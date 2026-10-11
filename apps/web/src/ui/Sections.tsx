@@ -161,6 +161,58 @@ export function TypedInput({ act }: { act: Actions }) {
   );
 }
 
+/** The keyboard shortcuts (?), and why screen-reader users add Alt. */
+export function Shortcuts(props: { open: boolean; onToggle: () => void; handsfree: boolean }) {
+  const keys: [string, string][] = [
+    [
+      'Space',
+      props.handsfree
+        ? 'Hands-free: stops Saarathi talking. To talk, just talk.'
+        : 'Hold, talk, let go to send. Or tap once to start and again to send.',
+    ],
+    ['Esc', 'Stop everything: Saarathi’s voice and the task on Amazon.'],
+    ['R', 'Repeat the last answer.'],
+    ['+ / −', 'Faster or slower.'],
+    ['Y / N', 'Yes or no, when Saarathi asks before adding to your cart.'],
+    ['D', 'Show or hide Behind the scenes.'],
+    ['?', 'This list, spoken by Saarathi.'],
+  ];
+  return (
+    <section className="keys" aria-labelledby="h-keys">
+      <h2 id="h-keys">
+        <button
+          type="button"
+          className="disclose"
+          aria-expanded={props.open}
+          aria-controls="keys-body"
+          onClick={props.onToggle}
+        >
+          Keyboard shortcuts
+        </button>
+      </h2>
+      <div id="keys-body" hidden={!props.open}>
+        <dl className="keylist">
+          {keys.map(([k, what]) => (
+            <div key={k}>
+              <dt>
+                <kbd>{k}</kbd>
+              </dt>
+              <dd>{what}</dd>
+            </div>
+          ))}
+        </dl>
+        <p>
+          Single keys work when the talk button has focus (it does when the page opens), or anywhere outside
+          the text box. Screen readers use single letters to move around a page, so with NVDA, JAWS or
+          VoiceOver hold <kbd>Alt</kbd> (<kbd>Option</kbd> on a Mac) as well: <kbd>Alt</kbd>+<kbd>R</kbd>,{' '}
+          <kbd>Alt</kbd>+<kbd>D</kbd>, <kbd>Alt</kbd>+<kbd>?</kbd>. With <kbd>Alt</kbd> they work from
+          anywhere, the text box too.
+        </p>
+      </div>
+    </section>
+  );
+}
+
 /** Per turn: every step and how long it took, and the English the model wrote beside what the user heard. */
 export function BehindTheScenes(props: { pipeline: PipelineTurn[]; open: boolean; onToggle: () => void }) {
   return (
@@ -171,6 +223,7 @@ export function BehindTheScenes(props: { pipeline: PipelineTurn[]; open: boolean
           className="disclose"
           aria-expanded={props.open}
           aria-controls="bts-body"
+          aria-keyshortcuts="D Alt+D"
           onClick={props.onToggle}
         >
           Behind the scenes

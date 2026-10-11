@@ -23,7 +23,9 @@ export const STATES = [
   'error',
   'missing',
   'offline',
+  'handsfree',
   'panel',
+  'help',
   'settings',
   // Shopping modes (modes.ts)
   'choosing',
@@ -129,7 +131,7 @@ const ITEMS: Item[] = [
 export function fixture(
   name: DevState,
   lang: Lang,
-): { state: AppState; panel?: boolean; settings?: boolean; modes?: Modes } {
+): { state: AppState; panel?: boolean; help?: boolean; settings?: boolean; modes?: Modes } {
   const L = (key: Key): Line =>
     lang === 'en' ? { text: LINES.en[key], lang } : { text: LINES[lang][key], textEn: LINES.en[key], lang };
   const found: Line = {
@@ -202,7 +204,7 @@ export function fixture(
       };
     case 'easy':
       return {
-        state: { ...base, micOn: true, lastIntent: 'search' },
+        state: { ...base, handsfree: true, lastIntent: 'search' },
         modes: { ...NO_MODES, voice: true, motor: true },
       };
     case 'guided':
@@ -218,7 +220,7 @@ export function fixture(
       return {
         state: {
           ...base,
-          micOn: true,
+          handsfree: true,
           lastIntent: 'compare',
           caption: { ...L('compare'), who: 'saarathi' },
           results: { kind: 'table', heading: 'Comparing 2 phones', table: compareTable },
@@ -245,8 +247,12 @@ export function fixture(
     case 'listening':
     case 'understanding':
       return { state: { ...base, phase: name } };
+    case 'handsfree':
+      return { state: { ...base, handsfree: true } };
     case 'panel':
       return { state: base, panel: true };
+    case 'help':
+      return { state: base, help: true };
     case 'settings':
       return { state: base, settings: true };
     case 'working':

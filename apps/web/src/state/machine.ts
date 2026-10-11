@@ -98,12 +98,14 @@ export interface AppState {
   lang: Lang;
   langLocked: boolean;
   extension: 'checking' | 'connected' | 'missing' | 'reload';
+  /** Hands-free: the microphone is on and voice detection decides when the user talks. */
+  handsfree: boolean;
   /** The shopping-mode choice is on screen (start of the session, until chosen or a request is made). */
   choosing?: boolean;
-  /** Hands-free: the microphone listens by itself (true) or is paused (false). Undefined in push to talk. */
-  micOn?: boolean;
   /** The last thing the user asked (backend intent): where the purchase guide is. */
   lastIntent?: string;
+  /** Saarathi's lines since the user last spoke, for the screen reader when it reads replies. */
+  said: Line[];
 }
 
 export type Event =
@@ -128,10 +130,10 @@ export type Event =
   | { type: 'SUGGEST'; phrases: string[] }
   | { type: 'LANG'; lang: Lang; locked: boolean }
   | { type: 'EXTENSION'; status: AppState['extension'] }
-  | { type: 'LOG'; turn: PipelineTurn }
+  | { type: 'HANDSFREE'; on: boolean }
   | { type: 'CHOOSING'; on: boolean }
-  | { type: 'MIC'; on: boolean | undefined }
   | { type: 'INTENT'; intent: string }
+  | { type: 'LOG'; turn: PipelineTurn }
   | { type: 'DEV_SET'; state: AppState };
 
 /** Every phase after Start (nothing happens before the click that unlocks audio and the microphone). */
@@ -198,6 +200,8 @@ export const initialState: AppState = {
   lang: 'en',
   langLocked: false,
   extension: 'checking',
+  handsfree: false,
+  said: [],
 };
 
 export function canHandle(phase: Phase, type: Event['type']): boolean {
@@ -224,16 +228,26 @@ function update(state: AppState, e: Event): Partial<AppState> {
   switch (e.type) {
     case 'TEXT': {
       const line: Line = { text: e.text, lang: scriptLang(e.text) ?? state.lang };
-      return { caption: { ...line, who: 'user' }, turns: [...state.turns, { ...line, who: 'user' }] };
+      return {
+        caption: { ...line, who: 'user' },
+        turns: [...state.turns, { ...line, who: 'user' }],
+        said: [],
+      };
     }
+    case 'TALK_DOWN':
+      return { said: [] };
     case 'GREET':
-      return { caption: { ...e.line, who: 'saarathi' } };
+      return { caption: { ...e.line, who: 'saarathi' }, said: [...state.said, e.line] };
     case 'HEARD':
       return { caption: { ...e.line, who: 'user' }, turns: [...state.turns, { ...e.line, who: 'user' }] };
     case 'PROGRESS':
       return { progress: { command: e.command, stage: e.stage, message: e.message, lang: e.lang } };
     case 'SPEAK':
-      return { caption: { ...e.line, who: 'saarathi' }, chunk: { index: e.index, total: e.total } };
+      return {
+        caption: { ...e.line, who: 'saarathi' },
+        chunk: { index: e.index, total: e.total },
+        said: [...state.said, e.line],
+      };
     case 'REPLY_DONE':
       return e.turn ? { turns: [...state.turns, e.turn] } : {};
     case 'ASK_CONFIRM':
@@ -251,14 +265,14 @@ function update(state: AppState, e: Event): Partial<AppState> {
       return { lang: e.lang, langLocked: e.locked };
     case 'EXTENSION':
       return { extension: e.status };
-    case 'LOG':
-      return { pipeline: [...state.pipeline.filter((t) => t.n !== e.turn.n), e.turn] };
+    case 'HANDSFREE':
+      return { handsfree: e.on };
     case 'CHOOSING':
       return { choosing: e.on };
-    case 'MIC':
-      return { micOn: e.on };
     case 'INTENT':
       return { lastIntent: e.intent };
+    case 'LOG':
+      return { pipeline: [...state.pipeline.filter((t) => t.n !== e.turn.n), e.turn] };
     default:
       return {};
   }
@@ -307,6 +321,24 @@ export const SPEC: Record<Phase, { key: string; sub: string; announce: string; e
     earcon: 'error',
   },
 };
+
+/**
+ * Hands-free: the microphone is always on and talking interrupts, so the key's words change where Space used to
+ * mean "talk". Space still silences Saarathi.
+ */
+const HANDSFREE: Partial<Record<Phase, { key?: string; sub?: string }>> = {
+  greeting: { sub: 'Just talk, or press any key to skip' },
+  idle: { key: 'Listening for your voice', sub: 'Just talk' },
+  listening: { sub: 'Pause when you are done' },
+  speaking: { sub: 'Talk, or press Space, to interrupt' },
+  confirming: { key: 'Say yes or no', sub: 'Or press Y or N' },
+  handoff: { key: 'Listening for your voice' },
+  error: { key: 'Listening for your voice', sub: 'Just talk to try again' },
+  offline: { key: 'Listening for your voice' },
+};
+/** The talk key's words and announcement for a phase, in push to talk or hands-free. */
+export const specFor = (phase: Phase, handsfree: boolean) =>
+  handsfree ? { ...SPEC[phase], ...HANDSFREE[phase] } : SPEC[phase];
 
 /** The talk key's word while working: what the extension's command is doing. */
 const WORKING: Record<string, string> = {

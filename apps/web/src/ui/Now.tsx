@@ -1,7 +1,7 @@
 import { useEffect, useRef, type CSSProperties } from 'react';
 import type { Settings } from '../settings';
 import {
-  SPEC,
+  specFor,
   trackFor,
   workingWord,
   type AppState,
@@ -10,7 +10,7 @@ import {
   type Phase,
 } from '../state/machine';
 import type { Actions } from '../voice/controller';
-import { Icon, steady } from './Access';
+import { steady } from './Access';
 
 /** Phases where the caption is the last thing said, shown dimmed until a new line arrives. */
 const PREVIOUS: Phase[] = ['idle', 'listening', 'understanding'];
@@ -39,9 +39,9 @@ export function Now({
   /** Large, tremor-safe controls (easy control or guided shopping). */
   large?: boolean;
 }) {
-  const { phase, caption: c, chunk } = state;
   /** A press: in large mode a second one within a moment is a tremor, and ignored. */
   const press = (fn: () => void) => () => (large ? steady(fn) : fn());
+  const { phase, caption: c, chunk } = state;
   const prev = c && c.who !== 'user' && PREVIOUS.includes(phase);
   // A long question can push Yes / No below the fold on a phone: bring them into view when it is asked.
   const yesNo = useRef<HTMLDivElement>(null);
@@ -58,6 +58,7 @@ export function Now({
           ? 'Saarathi said'
           : 'Saarathi';
   const working = phase === 'working' && state.progress;
+  const spec = specFor(phase, state.handsfree);
   return (
     <section className="now" aria-labelledby="h-now">
       <h2 id="h-now" className="vh">
@@ -151,38 +152,16 @@ export function Now({
       )}
 
       <div className="control">
-        {state.micOn !== undefined && HANDS_FREE.includes(phase) ? (
-          // Hands-free: the microphone listens by itself. The key only pauses and resumes it: one tap, no holding.
-          <button
-            id="talk"
-            className="key talk"
-            type="button"
-            autoFocus
-            aria-pressed={state.micOn}
-            aria-keyshortcuts="Space"
-            aria-describedby="talk-sub"
-            data-mic={state.micOn ? 'on' : 'off'}
-            onClick={press(act.toggleListening)}
-          >
-            <span className="talk-state">
-              <Icon name={state.micOn ? 'mic' : 'pause'} />{' '}
-              {state.micOn ? 'Listening: just talk' : 'Listening is paused'}
-            </span>
-            <span className="talk-sub" id="talk-sub">
-              {state.micOn ? 'Tap to pause listening' : 'Tap to listen again'}
-            </span>
-          </button>
-        ) : (
-          <TalkKey
-            phase={phase}
-            // While working: the line Saarathi speaks for the extension's progress, in the user's language.
-            sub={working ? working.message : SPEC[phase].sub}
-            subLang={working ? working.lang : 'en'}
-            word={phase === 'working' ? workingWord(state.progress?.command) : SPEC[phase].key}
-            act={act}
-            large={large}
-          />
-        )}
+        <TalkKey
+          phase={phase}
+          // While working: the line Saarathi speaks for the extension's progress, in the user's language.
+          sub={working ? working.message : spec.sub}
+          subLang={working ? working.lang : 'en'}
+          word={phase === 'working' ? workingWord(state.progress?.command) : spec.key}
+          handsfree={state.handsfree}
+          large={large}
+          act={act}
+        />
         <div className="meter" aria-hidden="true">
           <span />
         </div>
@@ -204,21 +183,20 @@ export function Now({
   );
 }
 
-/** Phases where hands-free shows "listening" on the key; the others show what Saarathi is doing. */
-const HANDS_FREE: Phase[] = ['greeting', 'idle', 'error', 'offline'];
-
 /** A Space press shorter than this is a tap: it toggles listening on, and the next press sends. */
 const TAP_MS = 300;
 
 /**
  * Push to talk: hold Space and let go to send, or tap Space (or click, or Enter) once to start and again to send.
- * The key has focus on load, so a screen-reader user's Space reaches it.
+ * Hands-free: the microphone is always on, and the key silences Saarathi. The key has focus on load, so a
+ * screen-reader user's Space reaches it.
  */
 function TalkKey(props: {
   phase: Phase;
   word: string;
   sub: string;
   subLang: Lang;
+  handsfree: boolean;
   act: Actions;
   large?: boolean;
 }) {
@@ -233,7 +211,8 @@ function TalkKey(props: {
       type="button"
       // Focus lands here on load and after Start (brief §6).
       autoFocus
-      aria-pressed={listening}
+      // A toggle only in push to talk, where it switches the microphone.
+      aria-pressed={props.handsfree ? undefined : listening}
       aria-keyshortcuts="Space"
       aria-describedby={props.sub ? 'talk-sub' : undefined}
       onKeyDown={(e) => {

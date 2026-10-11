@@ -92,8 +92,6 @@ export interface VoiceAgentOptions {
   mode?: Mode;
   /** Play the te → hi → en greeting loop after start(). Default true. */
   greeting?: boolean;
-  /** Start the microphone listener (hands-free) in start(). Default true; false = only with setListening(true). */
-  listenOnStart?: boolean;
   /** Silence after each greeting, in ms. Default 5000 (BACKEND.md §5); 0 = straight on (push to talk). */
   greetingGapMs?: number;
   /** Rounds of te → hi → en. Default 2 (hands-free); push to talk plays it once. */
@@ -108,7 +106,7 @@ export interface VoiceAgent {
   /** Esc: stop talking, cancel the running task and the turn. Keeps listening. */
   stop(): void;
   /**
-   * The user is about to talk (push to talk pressed): silence at once. Like stop(), except that a task waiting on
+   * The user is about to talk (push to talk pressed, or speech heard hands-free): silence at once. Like stop(), except that a task waiting on
    * the user's answer keeps waiting: what they say next answers it.
    */
   hush(): void;
@@ -125,6 +123,11 @@ export interface VoiceAgent {
   rate: number;
   /** TTS voice. */
   voice: 'female' | 'male';
+  /**
+   * Saarathi says nothing and the backend makes no audio: the page's screen reader reads the captions instead.
+   * Earcons still play.
+   */
+  quiet: boolean;
   /** Which prompt the greeting loop plays: 'greeting' (default) or 'choose_modes' (the shopping-mode choice). */
   greetingKey: FixedPromptKey;
   /** Sent as `expect` to /api/understand: 'modes' while the user is choosing shopping modes. */
@@ -214,6 +217,14 @@ export function createVoiceAgent(opts: VoiceAgentOptions): VoiceAgent {
   let spoken = 0;
   /** A question from Amazon that waits for the user (see the `question` event). */
   let asking: { task: SaarathiTask; q: NeedsUserPayload } | undefined;
+  let quiet = false;
+  /** Saarathi's voice: silent while `quiet`. */
+  const out = {
+    playUrl: (url: string, signal?: AbortSignal) => (quiet ? Promise.resolve() : player.playUrl(url, signal)),
+    speak: (text: string, l: Lang, signal?: AbortSignal) =>
+      quiet ? Promise.resolve() : player.speak(text, l, signal),
+  };
+  const ttsMode = () => (quiet ? ('none' as const) : ('first' as const));
 
   function setState(s: AgentState) {
     if (s === state) return;
@@ -256,15 +267,15 @@ export function createVoiceAgent(opts: VoiceAgentOptions): VoiceAgent {
     if (text) emit('caption', { who: 'saarathi', text, lang: l });
     speaking();
     try {
-      await player.playUrl(api.promptAudioUrl(key, l), signal);
+      await out.playUrl(api.promptAudioUrl(key, l), signal);
     } catch {
-      if (!signal.aborted && text) await player.speak(text, l, signal);
+      if (!signal.aborted && text) await out.speak(text, l, signal);
     }
   }
 
   /** Audio URL for one chunk: ready, fetched now (tts "first"), or null for browser speech. */
   function audioFor(c: Chunk, signal: AbortSignal): Promise<string | null> {
-    if (!c.audio_pending) return Promise.resolve(c.audio_url);
+    if (!c.audio_pending || quiet) return Promise.resolve(c.audio_url);
     return api.tts({ lang: c.tts_lang, text: c.text, gender: voice }, signal).then(
       (r) => r.audio_url ?? null,
       () => null,
@@ -317,10 +328,10 @@ export function createVoiceAgent(opts: VoiceAgentOptions): VoiceAgent {
         total: r.chunks.length,
       });
       try {
-        if (url) await player.playUrl(url, signal);
-        else await player.speak(c.text, c.tts_lang, signal);
+        if (url) await out.playUrl(url, signal);
+        else await out.speak(c.text, c.tts_lang, signal);
       } catch {
-        if (!signal.aborted) await player.speak(c.text, c.tts_lang, signal);
+        if (!signal.aborted) await out.speak(c.text, c.tts_lang, signal);
       }
     }
   }
@@ -328,11 +339,15 @@ export function createVoiceAgent(opts: VoiceAgentOptions): VoiceAgent {
   /** Speaks an English line in the session language through the backend, or the browser if that fails. */
   async function sayEnglish(textEn: string, n: number, signal: AbortSignal) {
     try {
-      await playReply(await api.speak({ lang, text_en: textEn, gender: voice }, signal), n, signal);
+      await playReply(
+        await api.speak({ lang, text_en: textEn, gender: voice, tts: ttsMode() }, signal),
+        n,
+        signal,
+      );
     } catch (e) {
       if (signal.aborted || isAbort(e)) return;
       emit('caption', { who: 'saarathi', text: textEn, lang: 'en' });
-      await player.speak(textEn, 'en', signal);
+      await out.speak(textEn, 'en', signal);
     }
   }
 
@@ -344,9 +359,9 @@ export function createVoiceAgent(opts: VoiceAgentOptions): VoiceAgent {
     const text = key && prompts?.[key]?.[lang];
     try {
       if (!key || !text) throw new Error('no pre-recorded line');
-      await player.playUrl(api.promptAudioUrl(key, lang), signal);
+      await out.playUrl(api.promptAudioUrl(key, lang), signal);
     } catch {
-      if (!signal.aborted) await player.speak(text || p.message, text ? lang : 'en', signal);
+      if (!signal.aborted) await out.speak(text || p.message, text ? lang : 'en', signal);
     }
   }
 
@@ -413,7 +428,7 @@ export function createVoiceAgent(opts: VoiceAgentOptions): VoiceAgent {
     const req = {
       ...input,
       capabilities: extension.info?.capabilities,
-      tts: 'first' as const,
+      tts: ttsMode(),
       lang: language,
       expect,
     };
@@ -457,7 +472,7 @@ export function createVoiceAgent(opts: VoiceAgentOptions): VoiceAgent {
       emit('status', message);
       emit('caption', { who: 'saarathi', text: OFFLINE_LINE[lang], lang });
       emit('error', { kind: offline ? 'offline' : 'backend', message });
-      await player.speak(OFFLINE_LINE[lang], lang, signal);
+      await out.speak(OFFLINE_LINE[lang], lang, signal);
     } finally {
       stopTicks();
       if (turn === ctl) {
@@ -493,7 +508,7 @@ export function createVoiceAgent(opts: VoiceAgentOptions): VoiceAgent {
       intent === 'confirm' && typeof u.commands[0]?.params.asin === 'string'
         ? u.commands[0].params.asin
         : undefined;
-    const body: RespondRequest = { session_id: u.session_id, intent, mode, gender: voice };
+    const body: RespondRequest = { session_id: u.session_id, intent, mode, gender: voice, tts: ttsMode() };
 
     // Progress is spoken once the work is under way; until then (a "now speaking Hindi" prompt) the newest waits.
     let held: (() => void) | undefined;
@@ -628,6 +643,13 @@ export function createVoiceAgent(opts: VoiceAgentOptions): VoiceAgent {
     set voice(v) {
       voice = v;
     },
+    get quiet() {
+      return quiet;
+    },
+    set quiet(q) {
+      quiet = q;
+      if (q) player.stop();
+    },
     get language() {
       return language;
     },
@@ -666,113 +688,101 @@ export function createVoiceAgent(opts: VoiceAgentOptions): VoiceAgent {
         emit('caption', { who: 'saarathi', text: OFFLINE_LINE.en, lang: 'en' });
         const offline = e instanceof BackendError && e.status === 0;
         emit('error', { kind: offline ? 'offline' : 'backend', message: (e as Error).message });
-        await player.speak(OFFLINE_LINE.en, 'en');
+        await out.speak(OFFLINE_LINE.en, 'en');
       }
-      if (opts.listener && opts.listenOnStart !== false) void startMic();
+      if (opts.listener) {
+        mic = opts.listener({
+          onSpeechStart() {
+            // Barge-in: the user talks over Saarathi.
+            cancelGreeting();
+            if (state === 'speaking') {
+              turn?.abort();
+              player.stop();
+              setState('listening');
+            }
+          },
+          onSpeech: (wav) => void runTurn({ audio: wav }),
+          onError: (e) => emit('status', `Microphone problem: ${e.message}`),
+        });
+        // Don't hold the greeting back while Chrome's permission prompt is open: it tells the user what to do.
+        emit('status', 'Allow the microphone when Chrome asks, then just talk.');
+        mic.start().then(
+          () => {
+            emit('status', '');
+            emit('listening', true);
+            earcons?.play('mic open');
+          },
+          () => {
+            emit('listening', false);
+            emit('status', 'I cannot use the microphone. You can type your request instead.');
+          },
+        );
+      }
       if (opts.greeting !== false && sessionId) void greet();
     },
+
     stop() {
-      stopAll();
+      cancelGreeting();
+      turn?.abort();
+      task?.cancel();
+      player.stop();
+      if (state !== 'off') setState('listening');
     },
+
     hush() {
       cancelGreeting();
       if (asking) player.stop();
-      else stopAll();
+      else agent.stop();
     },
+
     async say(textEn) {
-      await sayIt(textEn);
+      if (state !== 'listening' || turn || greeting) return; // busy: what is going on speaks for itself
+      const ctl = new AbortController();
+      turn = ctl;
+      try {
+        await sayEnglish(textEn, ++turnSeq, ctl.signal);
+      } finally {
+        if (turn === ctl) {
+          turn = undefined;
+          setState(agent.state === 'off' ? 'off' : 'listening'); // destroy() may have run meanwhile
+        }
+      }
     },
+
     async setListening(on) {
-      // Hands-free can be switched on mid-session (a shopping mode chosen after Start): make the listener now.
-      if (on && !mic && opts.listener) return void (await startMic());
       if (!mic) return;
       if (on) await mic.start();
       else await mic.pause();
       emit('listening', mic.listening);
     },
+
     sendText: (text) => (text.trim() ? runTurn({ text: text.trim() }) : Promise.resolve()),
     sendAudio: (wav) => runTurn({ audio: wav }),
+
     async repeat() {
-      await repeatLast();
+      const r = lastReply;
+      if (!r) return;
+      cancelGreeting();
+      turn?.abort();
+      player.stop();
+      const ctl = new AbortController();
+      turn = ctl;
+      try {
+        await playChunks(r, ++turnSeq, ctl.signal, []);
+      } finally {
+        if (turn === ctl) {
+          turn = undefined;
+          setState(state === 'off' ? 'off' : 'listening');
+        }
+      }
     },
+
     async destroy() {
-      stopAll();
+      agent.stop();
       setState('off');
       await mic?.destroy();
       mic = undefined;
     },
   };
-
-  /** The microphone listener (hands-free): made once, on start() or on the first setListening(true). */
-  function startMic(): Promise<void> {
-    if (!opts.listener || mic) return Promise.resolve();
-    mic = opts.listener({
-      onSpeechStart() {
-        // Barge-in: the user talks over Saarathi.
-        cancelGreeting();
-        if (state === 'speaking') {
-          turn?.abort();
-          player.stop();
-          setState('listening');
-        }
-      },
-      onSpeech: (wav) => void runTurn({ audio: wav }),
-      onError: (e) => emit('status', `Microphone problem: ${e.message}`),
-    });
-    // Don't hold the greeting back while Chrome's permission prompt is open: it tells the user what to do.
-    emit('status', 'Allow the microphone when Chrome asks, then just talk.');
-    return mic.start().then(
-      () => {
-        emit('status', '');
-        emit('listening', true);
-        earcons?.play('mic open');
-      },
-      () => {
-        emit('listening', false);
-        emit('status', 'I cannot use the microphone. You can type your request instead.');
-      },
-    );
-  }
-
-  function stopAll() {
-    cancelGreeting();
-    turn?.abort();
-    task?.cancel();
-    player.stop();
-    if (state !== 'off') setState('listening');
-  }
-
-  async function sayIt(textEn: string) {
-    if (state !== 'listening' || turn || greeting) return; // busy: what is going on speaks for itself
-    const ctl = new AbortController();
-    turn = ctl;
-    try {
-      await sayEnglish(textEn, ++turnSeq, ctl.signal);
-    } finally {
-      if (turn === ctl) {
-        turn = undefined;
-        setState(agent.state === 'off' ? 'off' : 'listening'); // destroy() may have run meanwhile
-      }
-    }
-  }
-
-  async function repeatLast() {
-    const r = lastReply;
-    if (!r) return;
-    cancelGreeting();
-    turn?.abort();
-    player.stop();
-    const ctl = new AbortController();
-    turn = ctl;
-    try {
-      await playChunks(r, ++turnSeq, ctl.signal, []);
-    } finally {
-      if (turn === ctl) {
-        turn = undefined;
-        setState(state === 'off' ? 'off' : 'listening');
-      }
-    }
-  }
-
   return agent;
 }
