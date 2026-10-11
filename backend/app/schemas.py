@@ -14,6 +14,7 @@ Intent = Literal[
     "similar",
     "compare",
     "add_to_cart",
+    "remove_from_cart",
     "confirm",
     "deny",
     "get_cart",
@@ -26,6 +27,7 @@ Intent = Literal[
     "clarify",
     # The shopping modes picked at the start of a session (only when the client sends expect=modes).
     "choose_modes",
+    "goodbye",
 ]
 
 # "first": audio for chunk 1 only (default, fastest start); "all": every chunk; "none": text only.
@@ -33,7 +35,8 @@ TtsMode = Literal["first", "all", "none"]
 
 FixedPromptKey = Literal[
     "choose_modes",
-    "greeting", "didnt_catch", "lang_confirm", "confirm_cart", "connection_slow", "dormant", "signin_needed"
+    "greeting", "didnt_catch", "lang_confirm", "confirm_cart", "connection_slow", "dormant", "signin_needed",
+    "goodbye", "press_space",
 ]
 
 
@@ -119,7 +122,9 @@ class UnderstandResponse(BaseModel):
     understanding: Understanding | None = None
     commands: list[Command] = Field(default_factory=list)
     reply: RespondResponse | None = None
-    local_action: Literal["set_speed", "stop"] | None = None
+    # set_speed: change playback speed. stop: stop audio and cancel the task. end: play the reply, then end the
+    # session (stop listening; the next Start opens a new session).
+    local_action: Literal["set_speed", "stop", "end"] | None = None
     speed: float | None = None
     play_first: FixedPromptKey | None = None
     log: list[LogEntry] = Field(default_factory=list)

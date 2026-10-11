@@ -8,4 +8,5 @@ export * from './earcons';
 export * from './listener';
 export * from './player';
 export * from './ptt';
+export * from './recorder';
 export * from './wav';

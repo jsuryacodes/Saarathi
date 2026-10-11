@@ -16,7 +16,7 @@ The backend sits between the voice website (`apps/web`) and two outside services
 | English → Telugu / Hindi                                                  | Bhashini **MT**                                                                       |
 | Text → speech                                                             | Bhashini **TTS**, one model per language                                              |
 | Image text → English                                                      | Bhashini **OCR**                                                                      |
-| Understand the request, clean / analyse / compare data, write the reply   | **NVIDIA NIM**, `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning` (text and images)    |
+| Understand the request, clean / analyse / compare data, write the reply   | **NVIDIA NIM**: Nemotron 3 Super for text (~1 s), Nemotron Nano Omni for images and as the text fallback (§3) |
 
 The **Chrome extension** still does all the browsing on Amazon.in. The backend never touches Amazon. It tells the web app _which extension command to run_, then turns the extension's result into short spoken answers.
 
@@ -88,7 +88,8 @@ The extension then asks its own `task.needs_user {kind: "confirm_action"}`. Beca
 
 | Setting (`.env`)       | Default                                         | Notes                                                                                    |
 | ---------------------- | ----------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| `NVIDIA_MODEL`         | `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning` | Omni model: text and images                                                              |
+| `NVIDIA_MODEL`         | `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning` | Omni model: images (vision), and the fallback for text jobs                               |
+| `NVIDIA_TEXT_MODEL`    | `nvidia/nemotron-3-super-120b-a12b`             | Text jobs go here first. Empty = `NVIDIA_MODEL` for everything                            |
 | `NVIDIA_BASE_URL`      | `https://integrate.api.nvidia.com/v1`           | OpenAI-compatible `/chat/completions`                                                    |
 | `LLM_REASONING_BUDGET` | `0`                                             | **`0` = thinking off (keep it).** A number turns thinking on with that budget            |
 | `LLM_ANSWER_TOKENS`    | `1536`                                          | `max_tokens` (plus the budget, if any)                                                   |
@@ -102,6 +103,12 @@ The extension then asks its own `task.needs_user {kind: "confirm_action"}`. Beca
 | Thinking on, budget 1024 | 18 s | 32 s | Budget missed |
 | Thinking on, budget 256 | n/a | 103 s, 5,542 tokens | No answer at all: the budget was ignored |
 | **Thinking off (default)** | **4–5 s** | 10 s with the LLM, **0 s with the template** | Good JSON |
+
+**Two models (measured 2026-10-11, same key).** Nemotron 3 Super answered the understanding prompt in **0.7–1.5 s** (Telugu, Hindi, English, "add the second one", "yes") while the omni model took 4–5 s, and it kept answering while the omni model hung (25 s timeouts). So text jobs go to `NVIDIA_TEXT_MODEL` first and fall back to `NVIDIA_MODEL` when it fails or takes over 25 s (`llm.text_models()`, `FALLBACK_TIMEOUT_S`); images always go to `NVIDIA_MODEL`. Every log line names the model that answered. Other text models on the key were no better: `nemotron-3.5-lightning-30b-a3b` timed out, `nemotron-nano-3-30b-a3b` is not enabled for the account.
+
+**The LLM names the transcript, code copies it.** Super stopped in the middle of copying a Telugu transcript back (`finish_reason: stop`, broken JSON, three times out of three), and the omni model once slipped a Tamil word into its copy. `UNDERSTAND_SYSTEM` now asks for `"chosen": "te"`, and `agent._chosen()` fills `chosen_transcript` from the real transcript. The response field is unchanged.
+
+**Understanding has a deadline:** live, one hung call held a voice turn for 120 s (the 60 s `LLM_TIMEOUT_S`, retried). `llm_understand` now gets 20 s, is not retried on timeout, and is hedged: after 4 s the other model gets the same question and the first answer wins (`UNDERSTAND_TIMEOUT_S`, `UNDERSTAND_HEDGE_S` in `services/agent.py`; `hedged()` lives in `clients/http.py`). Worst case about 24 s before the spoken "connection is slow". Analysis calls keep `LLM_TIMEOUT_S`.
 
 The free endpoint also returns `503 ResourceExhausted` when it is busy, often several times in a row (seen live: three 503s, then a 200). Those come back within a second, so the LLM client tries up to 4 times with a 0.4 / 0.8 / 1.2 s pause (`LLM_ATTEMPTS` in `clients/llm.py`); Bhashini calls still retry once.
 
@@ -137,7 +144,7 @@ All bodies are JSON unless marked _form_. Errors are `{"detail": "..."}` with **
 
 ### `GET /health`
 
-`{ok, bhashini_token_set, nvidia_key_set, missing_model_ids[], llm_model, languages}`. Never contains the keys.
+`{ok, bhashini_token_set, nvidia_key_set, missing_model_ids[], llm_model, llm_text_model, languages}`. Never contains the keys.
 
 ### `GET /audio/<lang>/<key>.wav`
 
@@ -149,7 +156,7 @@ The pre-recorded fixed prompts from `baked_audio/` (`scripts/bake_prompts.py`; t
 
 ### `GET /api/prompts`
 
-The fixed lines `{greeting|didnt_catch|lang_confirm|confirm_cart|connection_slow|dormant|signin_needed|progress_*: {te, hi, en}}`. Pre-recorded WAVs come from `scripts/bake_prompts.py`. Use this text as the caption when you play a `play_first` WAV.
+The fixed lines `{greeting|didnt_catch|lang_confirm|confirm_cart|connection_slow|dormant|signin_needed|goodbye|press_space|choose_modes|progress_*: {te, hi, en}}`. Pre-recorded WAVs come from `scripts/bake_prompts.py`. Use this text as the caption when you play a `play_first` WAV.
 
 The 13 `progress_*` lines narrate the extension's `task.progress` stages in the user's language (its own messages are English only): `opening_site`, `opening_cart`, `searching`, `reading_results`, `reading_cart`, `reading_more`, `ranking`, `opening_product`, `reading_details`, `adding`, `verifying`, `still_working` (the extension's ~4 s heartbeat) and `resumed` (after a sign-in or security check). `@saarathi/voice-client` picks the line from the stage and the command.
 
@@ -200,9 +207,9 @@ Response (`UnderstandResponse`):
 1. If `play_first` is set, play `GET /audio/<lang>/<play_first>.wav` (caption: `/api/prompts`). If there are also `commands`, start them right away: don't wait for the prompt to finish.
 2. If `reply` is set, play its chunks (it may be empty, meaning `play_first` was the whole answer). The turn is done.
 3. Otherwise run every entry in `commands` on the extension (`startTask({ name, ...params })`) and call `/api/respond`.
-4. Apply `local_action`: `set_speed` sets `audio.playbackRate = speed`; `stop` stops audio and cancels any running task.
+4. Apply `local_action`: `set_speed` sets `audio.playbackRate = speed`; `stop` stops audio and cancels any running task. `end`: play the reply (`play_first: "goodbye"`), then end the session: stop listening, and let the next Start open a new session.
 
-Intents: `search, product_details, reviews, similar, compare, add_to_cart, confirm, deny, get_cart, repeat, help, cancel, set_speed, explain_simpler, change_language, clarify`.
+Intents: `search, product_details, reviews, similar, compare, add_to_cart, remove_from_cart, confirm, deny, get_cart, goodbye, repeat, help, cancel, set_speed, explain_simpler, change_language, clarify`.
 
 ### `POST /api/respond`: step 2, after the extension has run the commands
 
@@ -274,11 +281,13 @@ The backend emits commands in **exactly** the shape `packages/protocol` accepts.
 | ----------------- | ------------------- | ----------------------------------------------------------------------- | ------------------------------ |
 | search            | `commands`          | `search_product {query, minPrice?, maxPrice?, minRating?, brand?, sort?}` | ✅ exists, names aligned       |
 | product_details   | `commands`          | `get_product_details {asin}`                                            | ✅ exists                      |
-| reviews           | `commands` / reply  | `get_reviews {asin}`                                                    | 🔨 Phase 2: until the extension lists it in `capabilities`, the backend says "I cannot read reviews yet" |
-| similar           | `commands` / reply  | `get_similar {asin}`                                                    | 🔨 Phase 2: same as above      |
+| reviews           | `commands`          | `get_reviews {asin}`                                                    | ✅ extension branch `ext/09-reviews-similar` (not merged yet); an older extension without it in `capabilities` gets "I cannot read reviews yet" |
+| similar           | `commands`          | `get_similar {asin}`                                                    | ✅ extension branch `ext/09-reviews-similar` (not merged yet); the result's `data.base` is used as the base product |
 | compare           | `commands` (2–3×)   | `get_product_details {asin}`                                            | ✅                             |
 | add_to_cart       | `reply` (question)  | none yet: held by the gate                                              | n/a                            |
-| confirm           | `commands`          | `add_to_cart {asin, quantity?}`                                         | ✅ exists                      |
+| remove_from_cart  | `reply` (question)  | none yet: held by the same gate ("Remove … from your shopping cart? Please say yes or no.") | ✅ branch `ext/10-cart-remove-talk-key` |
+| confirm           | `commands`          | `add_to_cart {asin, quantity?}` or `remove_from_cart {asin}` (whichever was pending)                                         | ✅ exists                      |
+| goodbye           | `play_first: "goodbye"` + `local_action: "end"` | none: "thank you", "bye", "धन्यवाद", "ధన్యవాదాలు" … as the whole utterance are matched in code (`lang.detect_goodbye`), no LLM call; other phrasings via the LLM | ✅ |
 | get_cart          | `commands`          | `get_cart {}`                                                           | ✅ exists                      |
 | repeat / help / cancel / deny / set_speed / explain_simpler / change_language / clarify | `reply` | none | n/a |
 
@@ -415,12 +424,12 @@ Copy `.env.example` to `.env`. **Never commit `.env`** (ignored by both `backend
 | `NVIDIA_API_KEY`                                                                     | ✅       | none                                                        |
 | `ASR_TE/HI/EN`, `TTS_TE/HI/EN`, `MT_EN_TE`, `MT_EN_HI`, `OCR_EN`                     | ✅       | none (your sandbox model IDs)                               |
 | `BHASHINI_BASE_URL`                                                                  |          | `https://canvas.iiit.ac.in/sandboxbeprod`                   |
-| `NVIDIA_BASE_URL`, `NVIDIA_MODEL`, `LLM_REASONING_BUDGET`, `LLM_ANSWER_TOKENS`, `LLM_TEMPERATURE` | | see §3                                         |
+| `NVIDIA_BASE_URL`, `NVIDIA_MODEL`, `NVIDIA_TEXT_MODEL`, `LLM_REASONING_BUDGET`, `LLM_ANSWER_TOKENS`, `LLM_TEMPERATURE` | | see §3                                         |
 | `TTS_GENDER`                                                                         |          | `female`                                                    |
 | `TTS_TIMEOUT_S`, `TTS_PARALLEL`, `MT_PARALLEL`                                       |          | `30`, `1`, `3` (see §6)                                     |
 | `LLM_SEARCH_REPLY`                                                                   |          | `false` (see §3)                                            |
 | `CORS_ORIGINS`                                                                       |          | `http://localhost:5173,http://localhost:5174,http://localhost:5176` |
-| `EXTENSION_CAPABILITIES`                                                             |          | `search_product,get_product_details,add_to_cart,get_cart`   |
+| `EXTENSION_CAPABILITIES`                                                             |          | `search_product,get_product_details,add_to_cart,get_cart,get_reviews,get_similar,remove_from_cart` (used only when the web app sends none) |
 | `IMAGE_HOSTS`                                                                        |          | Amazon image CDN hosts                                      |
 
 Keys are `SecretStr` in `config.py`, so they never appear in logs or `repr()`. Before every push run `git grep -nE "nvapi-[A-Za-z0-9_-]{20,}|eyJhbGci[A-Za-z0-9_.-]{20,}"`: it must return nothing. Rotate any key that was ever pasted into a chat.
@@ -468,6 +477,13 @@ Add a line for every change: date, who, what, and any contract change.
 | 2026-10-11 | backend | Put the team's 9 sandbox model IDs in `backend/.env` (keys left for a human to paste). Added optional per-model Bhashini tokens (`<MODEL>_TOKEN`). NVIDIA client now sends `reasoning_budget` top-level, matching NVIDIA's sample. Added `backend/CLAUDE.md` with the documentation rules. 27 offline tests. |
 | 2026-10-11 | backend | **First live run** (keys pasted by a human; smoke test all OK: MT te/hi, TTS te/hi/en, ASR te/hi/en, NVIDIA). Fixes from what the live run showed: thinking **off** by default (understand 18 s → 4.5 s); search reply from a code template (32 s → instant); `services/numbers.py` budget parser (the LLM missed Telugu "under 15 thousand"); TTS one at a time with a 30 s timeout; **contract:** `tts` mode (`first`/`all`/`none`, default `first`) on `/api/respond`, `/api/understand`, `/api/speak`, and chunk fields `tts_lang`, `audio_pending`; MT one sentence per call (Telugu MT reordered sentences); spoken wording "products" and "shopping cart" (MT turned them into cricket matches and a car). Keys are cleaned of pasted quotes and a `Bearer ` prefix (the NVIDIA 401 "Invalid JWT serialization"). Smoke test feeds TTS audio back into ASR when no clip is given. 32 offline tests. Live Telugu turn: understand 4.5 s, reply audible after 3.2 s. |
 | 2026-10-11 | voice   | **Live voice loop** (`packages/voice-client`, `apps/voice`). Backend changes the live run asked for: `GET /audio/<lang>/<key>.wav` serves `baked_audio/`; LLM retries 503/429 up to 4 times (`LLM_ATTEMPTS`), Bhashini still once; MT calls are hedged after 1.5 s and chunk 1's TTS overlaps the remaining MT (Hindi search reply 13 s → 4 s); spoken search answer is shorter ("Here are the best 5 of 19 products." and "…, 4.2 stars, 2646 reviews." per option; the display keeps the long form); CORS default adds `http://localhost:5176`; the spoken budget (numbers.py) now wins over the LLM's, min == max keeps the ceiling, and `sort` is dropped for `relevance` or `rating` + `minRating`. No request/response shape changes. 41 offline tests. |
+| 2026-10-11 | ext     | **Reviews and similar** switched on: default `EXTENSION_CAPABILITIES` adds `get_reviews,get_similar`; `similar` uses the result's `data.base` when no product was read out yet; `REVIEWS_SYSTEM` now explains the `aspects` counts ("828 of 1,122 positive") and to trust them over single reviews. No request/response shape changes. 44 offline tests. |
+| 2026-10-11 | ext     | `llm_understand`: 20 s deadline, no retry on timeout, hedged after 8 s (a hung call had held a turn for 120 s); `hedged()` moved to `clients/http.py`; `http.post(retry_timeouts=)`, `llm.chat(…, timeout=)`. 46 offline tests. |
+| 2026-10-11 | ext     | **Remove from cart fixed (live).** The removal worked but was reported as "I could not change your shopping cart": Amazon keeps a deleted row on the live page (showing "was removed"), so the check still found it. The extension now checks a freshly fetched cart and ignores rows removed in place. Cart items carry `spokenTitle`, and the backend uses it in the spoken question (it read a 25-word title before). 54 offline tests. |
+| 2026-10-11 | ext     | When the web app's extension doesn't list `get_reviews`, `get_similar` or `remove_from_cart`, the reply now says the extension needs an update (reload it, then reload the page) instead of "I cannot … yet": live, a page still connected to an older build refused "remove it from the cart". 54 offline tests. |
+| 2026-10-11 | ext     | **Remove from cart and goodbye.** Intent `remove_from_cart` behind the same spoken-yes gate as add ("remove the second item" resolves against the cart as last read out, then the last results; "remove it" means the product just added); `respond` speaks the result and updates the remembered cart. Intent `goodbye`: "thank you", "bye", "धन्यवाद", "ధన్యవాదాలు"… as the whole utterance end the session in that language without an LLM call (`lang.detect_goodbye`; "thank you, now show me phones" is not a goodbye). **Contract:** `local_action` adds `"end"`; fixed prompts add `goodbye` and `press_space` (baked); `CART_FAILED` is now spoken as "I could not change your shopping cart." `scripts.bake_prompts` takes prompt names. 53 offline tests. |
+| 2026-10-11 | docs    | Status report at 05:30 IST in `docs/EXECUTION_PLAN.md` (achieved, remaining tasks, known limitations); §10 updated (new gaps: MT waits for every sentence, Hindi MT brand names, image endpoint unused); corrected the PR reference for reviews/similar (a branch, not PR #11). No code changes. |
+| 2026-10-11 | ext     | **Text model chain:** `NVIDIA_TEXT_MODEL` (default `nvidia/nemotron-3-super-120b-a12b`, ~1 s) first, `NVIDIA_MODEL` (omni) for images and as the fallback; understanding hedges across the two after 4 s; log lines name the model that answered; `/health` adds `llm_text_model`. `UNDERSTAND_SYSTEM` returns `chosen` (a transcript key) and code fills `chosen_transcript`. No request/response shape changes. 48 offline tests. |
 | 2026-10-11 | backend | Baked all 21 fixed prompts (7 × te/hi/en, 22.05 kHz mono, 2–10 s) into `backend/baked_audio/` (git-ignored; re-run `python -m scripts.bake_prompts` to regenerate). |
 | 2026-10-11 | web     | **Contract (additive):** optional `lang` form field on `/api/understand` (`te`/`hi`/`en`) locks the session to the language the user chose in the website's settings; 400 for anything else. 42 offline tests. |
 | 2026-10-11 | web     | **Public mode** (`PUBLIC_MODE=1`, set on Vercel; off by default): only the website's endpoints (`/health`, `/audio`, session, prompts, understand, respond, tts, speak; the rest 404), only from `CORS_ORIGINS` (403 otherwise), a per-IP rate limit (`RATE_PER_MINUTE` 60, `RATE_PER_DAY` 1500, per instance), typed text ≤ 60 words, `/api/speak` ≤ 150 words, and `/health` says only `ok`. No change when off. |
@@ -477,14 +493,17 @@ Add a line for every change: date, who, what, and any contract change.
 
 ## 10. Known gaps and things to verify
 
-- [x] Live check with real keys: all OK (2026-10-11). Still to do: a real microphone clip in each language (the check used TTS audio as input).
+- [x] Live check with real keys: all OK (2026-10-11). A real microphone clip (push to talk, room sound) reached the Hindi ASR live. Still to do: a person speaking a request in each language.
 - [ ] OCR: not checked live yet (`python -m scripts.smoke_live --image label.png`).
 - [x] One shared `BHASHINI_ACCESS_TOKEN` works for every model tried (MT, TTS, ASR).
 - [x] Sandbox field names confirmed for ASR, MT and TTS. TTS `gender: "female"` works; `"male"` not tried.
-- [x] NVIDIA tuned: thinking off is the only usable setting (§3). Remaining: LLM replies (product, reviews, compare) still take ~10 s; the free endpoint sometimes returns 503 when busy.
+- [x] NVIDIA tuned: thinking off is the only usable setting (§3). Nemotron 3 Super for text: understanding 1–2 s, review summary 1.6 s live; the omni model hung for minutes on 2026-10-11 and is now only the fallback (and vision). 503 bursts are retried.
 - [ ] Telugu TTS is the slowest step (2–10 s per chunk). Ideas: shorter sentences, fewer options per turn (`mode.ageing` gives 3), cache repeated phrases.
 - [ ] Get a native speaker to proof-read the Telugu and Hindi lines in `fixed_prompts.py`.
 - [ ] Check whether the Telugu and Hindi TTS read digits ("1299") well. If not, spell numbers out before MT.
-- [ ] Extension `get_reviews` / `get_similar` (Phase 2). When they ship, add them to `EXTENSION_CAPABILITIES` (or send `capabilities` from `hello_ack`) and add their shapes to `packages/protocol`.
+- [x] Extension `get_reviews` / `get_similar` built and live-checked: shapes in `packages/protocol` (`ReviewsResult`, `SimilarResult`), default `EXTENSION_CAPABILITIES` includes them.
 - [ ] **Reply TTS can carry another sandbox user's audio** (§6). The bake checks its WAVs with ASR; reply chunks are not checked. Options: check chunk 1 with ASR (about 0.8 s), or ask the sandbox owners.
-- [ ] Sessions are in memory: restarting the server forgets them. That's fine for the demo.
+- [ ] Sessions are in memory: restarting the server forgets them. The voice client opens a new session by itself (seen live); the language lock and last results are lost.
+- [ ] `/api/respond` returns only after every sentence is translated: with a congested MT (two sentences took 13 s each live, even hedged) the first word comes late. Next: return chunk 1 first.
+- [ ] Hindi MT transliterates brand and model names ("iQOO Z10 Lite" became "iquo z10 lit"). Next: keep them out of MT.
+- [ ] `/api/analyze/image` is not called by any client yet (the extension returns no image URLs).

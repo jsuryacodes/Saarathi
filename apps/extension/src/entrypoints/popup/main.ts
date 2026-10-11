@@ -9,6 +9,9 @@ const INTENTS: Record<IntentName, string> = {
   get_product_details: 'Reading product details',
   add_to_cart: 'Adding to cart',
   get_cart: 'Reading the cart',
+  get_reviews: 'Reading what buyers say',
+  get_similar: 'Finding alternatives',
+  remove_from_cart: 'Removing from cart',
 };
 
 const $ = (id: string) => document.getElementById(id)!;

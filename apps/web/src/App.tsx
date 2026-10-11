@@ -73,13 +73,15 @@ function createVoice(
     onLimit: () => voice?.talkUp(), // 18 s: send what we have
   });
   // Hands-free greets as BACKEND.md §5 says: te → hi → en with 5 s of listening after each, twice, then "I am still
-  // here". Push to talk (or a screen reader reading the lines) greets once, straight on, and waits for Space.
+  // here". Push to talk (or a screen reader reading the lines) greets once, straight on, and waits for Space; push to
+  // talk also says how to talk after each greeting.
   const loop = settings.talkMode === 'handsfree' && !settings.srReadsReplies;
   const agent = createVoiceAgent({
     api: createBackendApi(BACKEND),
     extension,
     player: createPlayer(),
     earcons,
+    handsFree: settings.talkMode === 'handsfree',
     ...(!loop && { greetingCycles: 1, greetingGapMs: 0, dormant: false }),
   });
   return (voice = connectVoice({

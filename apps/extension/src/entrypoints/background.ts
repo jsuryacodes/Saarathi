@@ -15,6 +15,9 @@ import { createTaskRunner, type IntentHandlers } from '../core/taskRunner';
 import { addToCart } from '../intents/addToCart';
 import { getCart } from '../intents/getCart';
 import { getProductDetails } from '../intents/getProductDetails';
+import { getReviews } from '../intents/getReviews';
+import { getSimilar } from '../intents/getSimilar';
+import { removeFromCart } from '../intents/removeFromCart';
 import { searchProduct } from '../intents/searchProduct';
 import { createBridgeTransport } from '../transport/bridgeTransport';
 import type { Client, Transport } from '../transport/Transport';
@@ -24,6 +27,9 @@ const handlers: IntentHandlers = {
   get_product_details: getProductDetails,
   add_to_cart: addToCart,
   get_cart: getCart,
+  get_reviews: getReviews,
+  get_similar: getSimilar,
+  remove_from_cart: removeFromCart,
 };
 
 export default defineBackground(() => {

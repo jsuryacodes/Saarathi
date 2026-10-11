@@ -38,6 +38,7 @@ import {
 } from './api';
 import type { Earcons } from './earcons';
 import type { Listener, ListenerEvents } from './listener';
+import { micProblem, type Recorder } from './recorder';
 import type { Player } from './player';
 
 export type AgentState = 'off' | 'listening' | 'thinking' | 'working' | 'speaking';
@@ -80,6 +81,10 @@ export interface AgentEvents {
   question: NeedsUserPayload | null;
   /** What the extension's commands came back with this turn (a list: compare runs several), or how they failed. */
   extension: { results: TaskResultPayload[] } | { error: { code: string; reason: string } };
+  /** Push-to-talk recording started (true) or stopped (false). */
+  recording: boolean;
+  /** The session ended (the user said goodbye). start() begins a new one. */
+  ended: null;
 }
 
 export interface VoiceAgentOptions {
@@ -89,15 +94,27 @@ export interface VoiceAgentOptions {
   earcons?: Earcons;
   /** Builds the microphone listener. Leave out for typed-only use (and in tests). */
   listener?: (events: ListenerEvents) => Listener;
+  /** Push-to-talk recorder: how the user talks unless hands-free listening is on. */
+  recorder?: () => Recorder;
+  /**
+   * Hands-free listening (voice detection reacts to any nearby speech). Default false: the microphone records only
+   * while the user holds the talk key (Space) or presses it to start and again to send.
+   */
+  handsFree?: boolean;
   mode?: Mode;
   /** Play the te → hi → en greeting loop after start(). Default true. */
   greeting?: boolean;
-  /** Silence after each greeting, in ms. Default 5000 (BACKEND.md §5); 0 = straight on (push to talk). */
+  /** Silence after each greeting, in ms. Default 5000 hands-free (BACKEND.md §5), 0 push to talk. */
   greetingGapMs?: number;
-  /** Rounds of te → hi → en. Default 2 (hands-free); push to talk plays it once. */
+  /** Rounds of te → hi → en. Default 2 hands-free, 1 push to talk. */
   greetingCycles?: number;
-  /** Play "I am still here" after the greeting. Default true (hands-free). */
+  /** Play "I am still here" after the greeting. Default true hands-free, false push to talk. */
   dormant?: boolean;
+  /**
+   * How long to wait for a chunk's audio before speaking it with the browser's voice instead (only when the browser
+   * has a voice for that language). Default 6000.
+   */
+  audioWaitMs?: number;
 }
 
 export interface VoiceAgent {
@@ -119,6 +136,18 @@ export interface VoiceAgent {
   sendAudio(wav: Blob): Promise<void>;
   /** Replays the last answer from its cached audio: instant, no backend call. */
   repeat(): Promise<void>;
+  /**
+   * Push-to-talk, as a toggle (easier than holding a key for keyboard and screen-reader users): the first call
+   * starts recording and interrupts Saarathi, the second sends what was said.
+   */
+  pushToTalk(): Promise<void>;
+  /** Hold-to-talk: start recording (interrupts Saarathi). */
+  startTalking(): Promise<void>;
+  /** Hold-to-talk: stop recording and send what was said. */
+  stopTalking(): Promise<void>;
+  readonly recording: boolean;
+  /** Turn hands-free listening on or off. */
+  setHandsFree(on: boolean): Promise<void>;
   mode: Mode;
   rate: number;
   /** TTS voice. */
@@ -193,6 +222,7 @@ type TurnInput = { audio?: Blob; text?: string };
 
 export function createVoiceAgent(opts: VoiceAgentOptions): VoiceAgent {
   const { api, extension, player, earcons } = opts;
+  const audioWaitMs = opts.audioWaitMs ?? 6000;
   const listeners = new Map<keyof AgentEvents, Set<(e: never) => void>>();
   const emit = <E extends keyof AgentEvents>(event: E, e: AgentEvents[E]) =>
     listeners.get(event)?.forEach((cb) => (cb as (e: AgentEvents[E]) => void)(e));
@@ -225,6 +255,9 @@ export function createVoiceAgent(opts: VoiceAgentOptions): VoiceAgent {
       quiet ? Promise.resolve() : player.speak(text, l, signal),
   };
   const ttsMode = () => (quiet ? ('none' as const) : ('first' as const));
+  let rec: Recorder | undefined;
+  let micWasOn = false;
+  let handsFree = opts.handsFree ?? false;
 
   function setState(s: AgentState) {
     if (s === state) return;
@@ -282,6 +315,25 @@ export function createVoiceAgent(opts: VoiceAgentOptions): VoiceAgent {
     );
   }
 
+  /** The chunk's audio URL, or 'late' if a browser voice can stand in and the audio isn't ready in time. */
+  async function waitAudio(
+    p: Promise<string | null>,
+    l: Lang,
+    signal: AbortSignal,
+  ): Promise<string | null | 'late'> {
+    if (!player.canSpeak(l)) return p;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<'late'>((resolve) => (timer = setTimeout(() => resolve('late'), audioWaitMs)));
+    const onAbort = () => clearTimeout(timer);
+    signal.addEventListener('abort', onAbort, { once: true });
+    try {
+      return await Promise.race([p, late]);
+    } finally {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', onAbort);
+    }
+  }
+
   async function playReply(r: Reply, n: number, signal: AbortSignal) {
     const resolved: (string | null)[] = [];
     try {
@@ -315,9 +367,12 @@ export function createVoiceAgent(opts: VoiceAgentOptions): VoiceAgent {
       want(i);
       want(i + 1);
       want(i + 2);
-      const url = (await audio[i]) ?? null;
+      // The sandbox sometimes takes 20 s or more for one sentence (live: English 24.7 s, queued behind an
+      // interrupted reply). Rather than leave a blind user in silence, speak it with the browser's own voice.
+      const ready = await waitAudio(audio[i]!, c.tts_lang, signal);
       if (signal.aborted) break;
-      resolved[i] = url;
+      const url = ready === 'late' ? null : ready;
+      if (ready !== 'late') resolved[i] = url;
       spoken++;
       emit('caption', {
         who: 'saarathi',
@@ -349,6 +404,13 @@ export function createVoiceAgent(opts: VoiceAgentOptions): VoiceAgent {
       emit('caption', { who: 'saarathi', text: textEn, lang: 'en' });
       await out.speak(textEn, 'en', signal);
     }
+  }
+
+  /** A problem the user must hear about (they may not see the screen): shown, and spoken in English. */
+  async function sayProblem(text: string) {
+    emit('status', text);
+    earcons?.play('error');
+    if (!quiet) await player.speak(text, 'en');
   }
 
   // ─── Extension ────────────────────────────────────────────────────────────
@@ -500,6 +562,7 @@ export function createVoiceAgent(opts: VoiceAgentOptions): VoiceAgent {
       if (u.understanding?.intent === 'add_to_cart' && u.reply?.chunks.length) earcons?.play('confirm');
       if (u.play_first) await playPrompt(u.play_first, u.lang, signal);
       if (u.reply && !signal.aborted) await playReply(u.reply, n, signal);
+      if (u.local_action === 'end') await endSession();
       return;
     }
 
@@ -561,6 +624,54 @@ export function createVoiceAgent(opts: VoiceAgentOptions): VoiceAgent {
     if (!signal.aborted) await playReply(reply, n, signal);
   }
 
+  /** After a goodbye: stop listening and recording, forget the session. start() begins a new one. */
+  async function endSession() {
+    cancelGreeting();
+    endQuestion();
+    task?.cancel();
+    if (rec?.recording) {
+      await rec.stop();
+      emit('recording', false);
+    }
+    if (mic?.listening) await mic.pause().catch(() => {});
+    emit('listening', false);
+    sessionId = undefined;
+    lastReply = undefined;
+    setState('off');
+    emit('ended', null);
+  }
+
+  /** Hands-free listening: voice detection hears any nearby speech, so it is opt-in. */
+  function startHandsFree() {
+    if (!opts.listener) return;
+    mic ??= opts.listener({
+      onSpeechStart() {
+        // Barge-in: the user talks over Saarathi.
+        cancelGreeting();
+        if (state === 'speaking') {
+          turn?.abort();
+          player.stop();
+          setState('listening');
+        }
+      },
+      onSpeech: (wav) => void runTurn({ audio: wav }),
+      onError: (e) => console.error('[Saarathi] hands-free listening failed:', e),
+    });
+    // Don't hold the greeting back while Chrome's permission prompt is open: it tells the user what to do.
+    emit('status', 'Allow the microphone when Chrome asks, then just talk.');
+    mic.start().then(
+      () => {
+        emit('status', '');
+        emit('listening', true);
+        earcons?.play('mic open');
+      },
+      (e: unknown) => {
+        emit('listening', false);
+        void sayProblem(micProblem(e));
+      },
+    );
+  }
+
   // ─── Greeting loop ────────────────────────────────────────────────────────
 
   function cancelGreeting() {
@@ -575,21 +686,21 @@ export function createVoiceAgent(opts: VoiceAgentOptions): VoiceAgent {
     emit('greeting', true);
     const known = language ?? (locked ? lang : undefined);
     const order = known ? [known] : GREETING_LANGS;
-    const gap = opts.greetingGapMs ?? 5000;
-    for (
-      let cycle = 0;
-      cycle < (known ? 1 : (opts.greetingCycles ?? GREETING_CYCLES)) && !signal.aborted;
-      cycle++
-    )
+    // Hands-free: te → hi → en with listening gaps, twice, then "I am still here" (BACKEND.md §5). Push to talk: once,
+    // straight on, each greeting followed by how to talk ("hold the space bar…"); pressing Space cuts it short.
+    const gap = opts.greetingGapMs ?? (handsFree ? 5000 : 0);
+    const cycles = known ? 1 : (opts.greetingCycles ?? (handsFree ? GREETING_CYCLES : 1));
+    for (let cycle = 0; cycle < cycles && !signal.aborted; cycle++)
       for (const l of order) {
         if (signal.aborted) break;
         setState('speaking');
         await playPrompt(greetingKey, l, signal);
+        if (!handsFree && !signal.aborted) await playPrompt('press_space', l, signal);
         if (signal.aborted) break;
         setState('listening');
         if (gap) await sleep(gap, signal);
       }
-    if (!signal.aborted && opts.dormant !== false) {
+    if (!signal.aborted && (opts.dormant ?? handsFree)) {
       setState('speaking');
       await playPrompt('dormant', known ?? 'en', signal);
       if (!signal.aborted) setState('listening');
@@ -690,35 +801,49 @@ export function createVoiceAgent(opts: VoiceAgentOptions): VoiceAgent {
         emit('error', { kind: offline ? 'offline' : 'backend', message: (e as Error).message });
         await out.speak(OFFLINE_LINE.en, 'en');
       }
-      if (opts.listener) {
-        mic = opts.listener({
-          onSpeechStart() {
-            // Barge-in: the user talks over Saarathi.
-            cancelGreeting();
-            if (state === 'speaking') {
-              turn?.abort();
-              player.stop();
-              setState('listening');
-            }
-          },
-          onSpeech: (wav) => void runTurn({ audio: wav }),
-          onError: (e) => emit('status', `Microphone problem: ${e.message}`),
-        });
-        // Don't hold the greeting back while Chrome's permission prompt is open: it tells the user what to do.
-        emit('status', 'Allow the microphone when Chrome asks, then just talk.');
-        mic.start().then(
-          () => {
-            emit('status', '');
-            emit('listening', true);
-            earcons?.play('mic open');
-          },
-          () => {
-            emit('listening', false);
-            emit('status', 'I cannot use the microphone. You can type your request instead.');
-          },
-        );
-      }
+      if (handsFree) startHandsFree();
       if (opts.greeting !== false && sessionId) void greet();
+    },
+
+    get recording() {
+      return rec?.recording ?? false;
+    },
+
+    async setHandsFree(on) {
+      handsFree = on;
+      if (on && state !== 'off') startHandsFree();
+      else if (!on && mic?.listening) {
+        await mic.pause().catch(() => {});
+        emit('listening', false);
+      }
+    },
+
+    async startTalking() {
+      if (!opts.recorder || rec?.recording) return;
+      rec ??= opts.recorder();
+      // Interrupt Saarathi, and pause hands-free listening so the speech isn't sent twice.
+      agent.hush();
+      micWasOn = mic?.listening ?? false;
+      if (micWasOn) await mic?.pause();
+      try {
+        await rec.start();
+      } catch (e) {
+        if (micWasOn) await mic?.start().catch(() => {});
+        void sayProblem(micProblem(e));
+        return;
+      }
+      earcons?.play('mic open');
+      emit('recording', true);
+      emit('status', 'Listening. Let go of Space, or press it again, to send.');
+    },
+
+    async stopTalking() {
+      if (!rec?.recording) return;
+      const wav = await rec.stop();
+      emit('recording', false);
+      emit('status', wav ? '' : 'That was too short. Hold Space while you speak.');
+      if (micWasOn && handsFree) await mic?.start().catch(() => {});
+      if (wav) await runTurn({ audio: wav });
     },
 
     stop() {
@@ -751,10 +876,16 @@ export function createVoiceAgent(opts: VoiceAgentOptions): VoiceAgent {
 
     async setListening(on) {
       if (!mic) return;
-      if (on) await mic.start();
-      else await mic.pause();
+      try {
+        if (on) await mic.start();
+        else await mic.pause();
+      } catch (e) {
+        void sayProblem(micProblem(e));
+      }
       emit('listening', mic.listening);
     },
+
+    pushToTalk: () => (rec?.recording ? agent.stopTalking() : agent.startTalking()),
 
     sendText: (text) => (text.trim() ? runTurn({ text: text.trim() }) : Promise.resolve()),
     sendAudio: (wav) => runTurn({ audio: wav }),

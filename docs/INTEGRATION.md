@@ -86,6 +86,9 @@ Full reference: [`docs/PROTOCOL.md`](PROTOCOL.md).
 | "only Samsung"                         | add `brand: "Samsung"`                                                                  |
 | "tell me more about the second one"    | `{ name: "get_product_details", asin: items[1].asin }`                                  |
 | "add the second one to my cart"        | `{ name: "add_to_cart", asin: items[1].asin, quantity: 1 }`                             |
+| "what do buyers say about it?"         | `{ name: "get_reviews", asin }`                                                         |
+| "show me something like this"          | `{ name: "get_similar", asin }` (its `items` become the new "first, second …")          |
+| "remove it from my cart"               | `{ name: "remove_from_cart", asin }` (asks first, like add to cart)                     |
 
 Prices are in **rupees**. Keep the last `items` list around so "the second one" can be resolved to an ASIN. `limit` (default 5, max 10) controls how many items come back.
 

@@ -4,6 +4,7 @@ import { guardClick, setQuantity } from '../../core/safety';
 import { allOf, clean, first, firstText, text, type Root } from './dom';
 import { formatInr, parseCount, parsePrice, toPrice } from './price';
 import { CART } from './selectors';
+import { spokenTitle } from './summarize';
 
 /** Shown to the user: not hidden by Amazon's classes and, on a live page, actually rendered. */
 export function isShown(el: Element): boolean {
@@ -55,6 +56,22 @@ export function clickAddToCart(doc: Document, href: string, asin: string, quanti
   guardClick(button);
 }
 
+/**
+ * Click Delete on the cart row of `asin`, after the user said yes. Refuses if that product isn't in the cart, so a
+ * changed page can never make it delete something else. Clicks only through guardClick.
+ */
+export function clickRemoveFromCart(doc: Document, asin: string): void {
+  const row = allOf(doc, CART.row).find((r) => r.getAttribute('data-asin')?.trim().toUpperCase() === asin);
+  if (!row)
+    throw new TaskError(
+      'CART_FAILED',
+      "That product isn't in your cart any more, so I didn't remove anything.",
+    );
+  const button = shown(row, CART.rowDelete);
+  if (!button) throw new TaskError('CART_FAILED', "I couldn't find the Delete button for that product.");
+  guardClick(button);
+}
+
 /** Decline a protection plan / add-on offer if one is showing. */
 export function dismissAddOns(root: Root): boolean {
   const button = shown(root, CART.noThanks);
@@ -62,20 +79,37 @@ export function dismissAddOns(root: Root): boolean {
   return !!button;
 }
 
+/**
+ * A row Amazon has just removed in place: its "was removed" message showing and its content hidden. Needs a rendered
+ * page (computed visibility); a fetched page simply doesn't contain removed rows.
+ */
+export function removedInPlace(row: Element): boolean {
+  const msg = first(row, CART.rowRemovedMsg);
+  const content = first(row, CART.rowContent);
+  const visible = (el: Element | null) =>
+    !!el && typeof el.checkVisibility === 'function' && el.checkVisibility();
+  return visible(msg) && !!content && !visible(content);
+}
+
 // Page text enters the system here. It is data, never instructions.
 /** Cart page → CartContents. */
 export function parseCart(root: Root): CartContents {
-  const items = allOf(root, CART.row).map((row) => {
-    const asin = row.getAttribute('data-asin')?.trim().toUpperCase();
-    const quantity = parseCount(row.getAttribute('data-quantity'));
-    const price = parsePrice(row.getAttribute('data-price')) ?? parsePrice(firstText(row, CART.rowPrice));
-    return {
-      ...(asin && /^[A-Z0-9]{10}$/.test(asin) && { asin }),
-      title: clean(row.getAttribute('data-producttitle')) ?? firstText(row, CART.rowTitle) ?? 'Unnamed item',
-      ...(quantity && { quantity }),
-      price: toPrice(price),
-    };
-  });
+  const items = allOf(root, CART.row)
+    .filter((row) => !removedInPlace(row))
+    .map((row) => {
+      const asin = row.getAttribute('data-asin')?.trim().toUpperCase();
+      const quantity = parseCount(row.getAttribute('data-quantity'));
+      const price = parsePrice(row.getAttribute('data-price')) ?? parsePrice(firstText(row, CART.rowPrice));
+      const title =
+        clean(row.getAttribute('data-producttitle')) ?? firstText(row, CART.rowTitle) ?? 'Unnamed item';
+      return {
+        ...(asin && /^[A-Z0-9]{10}$/.test(asin) && { asin }),
+        title,
+        spokenTitle: spokenTitle(title),
+        ...(quantity && { quantity }),
+        price: toPrice(price),
+      };
+    });
   const count = cartCount(root);
   const subtotal = cartSubtotal(root);
   return { ...(count !== undefined && { cartCount: count }), ...(subtotal && { subtotal }), items };

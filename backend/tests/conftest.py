@@ -61,7 +61,7 @@ class FakeServices:
             raise bhashini.UpstreamError(f"tts_{lang}", "HTTP 500")
         return f"https://s3.test/{lang}/{abs(hash(text))}.wav", 60, f"tts-{lang}"
 
-    async def chat_json(self, stage, system, user, images=None):
+    async def chat_json(self, stage, system, user, images=None, timeout=None, model=None):
         self.llm_users[stage] = user
         if stage == "llm_understand":
             return dict(self.understanding), 200

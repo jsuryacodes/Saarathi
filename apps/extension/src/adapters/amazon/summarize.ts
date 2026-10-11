@@ -1,4 +1,10 @@
-import type { CartContents, Item, ProductDetails, SearchProductIntent } from '@saarathi/protocol';
+import type {
+  CartContents,
+  Item,
+  ProductDetails,
+  ReviewsResult,
+  SearchProductIntent,
+} from '@saarathi/protocol';
 import { formatInr } from './price';
 import { reviewsText } from './rank';
 import { specs, titleHead } from './relevance';
@@ -85,4 +91,40 @@ export function cartSummary(cart: CartContents): string {
   const qty = first.quantity && first.quantity > 1 ? `, quantity ${first.quantity}` : '';
   const more = rest.length ? `, and ${rest.length} more` : '';
   return `Your cart has ${count} ${count === 1 ? 'item' : 'items'}${total}. It has the ${spokenTitle(first.title)}${qty}${more}.`;
+}
+
+const pct = (n: number) => `${Math.round(n)} percent`;
+
+/**
+ * "The boAt Airdopes Plus 224 is rated 3.7 from 8,085 reviews, and 68 percent give it 4 or 5 stars. Buyers like the
+ * quality and sound quality. Many complain about reliability and connectivity." The website may re-voice it.
+ */
+export function reviewsSummary(r: ReviewsResult): string {
+  const parts: string[] = [];
+  const high = r.histogram
+    ? r.histogram.filter((h) => h.stars >= 4).reduce((n, h) => n + h.percent, 0)
+    : undefined;
+  if (r.rating !== undefined) {
+    const count = r.reviewCount ? ` from ${reviewsText(r.reviewCount)}` : '';
+    parts.push(
+      `The ${r.spokenTitle} is rated ${r.rating}${count}${high === undefined ? '' : `, and ${pct(high)} give it 4 or 5 stars`}.`,
+    );
+  }
+  const liked = r.aspects.filter((a) => a.mentions && a.positive / a.mentions >= 0.7).slice(0, 2);
+  const disliked = r.aspects.filter((a) => a.mentions && a.negative / a.mentions >= 0.5).slice(0, 2);
+  const and = (xs: { name: string }[]) => xs.map((x) => x.name).join(' and ');
+  if (liked.length) parts.push(`Buyers like the ${and(liked)}.`);
+  if (disliked.length) parts.push(`Many complain about ${and(disliked)}.`);
+  if (!parts.length)
+    return r.reviews.length ? `I found ${r.reviews.length} reviews.` : 'This product has no reviews yet.';
+  return parts.join(' ');
+}
+
+/** "Here are 8 alternatives to the Motorola G57 Power 5G. The top one is the Redmi 15C 5G at ₹12,999, rated 4.1." */
+export function similarSummary(baseTitle: string, items: Item[]): string {
+  const top = items[0];
+  if (!top) return `I couldn't find good alternatives to the ${baseTitle} at a similar price.`;
+  const rating = top.rating === undefined ? '' : `, rated ${top.rating}`;
+  const n = items.length === 1 ? 'one alternative' : `${items.length} alternatives`;
+  return `Here are ${n} to the ${baseTitle}. The top one is the ${top.spokenTitle} at ${top.price?.display ?? 'an unknown price'}${rating}.`;
 }

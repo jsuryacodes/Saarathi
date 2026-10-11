@@ -16,6 +16,9 @@ The website and extension talk directly in the same browser (no server). The con
 | `get_product_details` | Price, stock, rating, seller, key features and specs for one product.                                                                             |
 | `add_to_cart`         | Asks the user to confirm, adds it, declines protection-plan offers, verifies the cart. Never checks out.                                          |
 | `get_cart`            | Reads the cart back.                                                                                                                              |
+| `get_reviews`         | What buyers say: star breakdown, Amazon's "Customers say" summary and topics (828 of 1,122 positive about quality), top 8 reviews.                |
+| `get_similar`         | Alternatives: the same kind of product within ±25% of the price, ranked, never the same model in another colour or size.                          |
+| `remove_from_cart`    | Asks the user to confirm, removes the product from the cart, verifies it's gone. Never touches checkout.                                          |
 
 Safety is enforced in code: every click goes through `guardClick` (no Buy Now / checkout / pay / sign-in, ever), every navigation through a URL guard, and sign-in, OTP and CAPTCHA pages are handed to the user, never filled in.
 
@@ -114,4 +117,11 @@ Website integration: [`docs/INTEGRATION.md`](docs/INTEGRATION.md).
 
 ## Status
 
-All milestones from [`docs/BUILD_PLAN.md`](docs/BUILD_PLAN.md) §9 are done (PRs #0–#8). The voice backend (`backend/`: Bhashini ASR/MT/TTS/OCR in Telugu, Hindi and English, NVIDIA Nemotron for understanding and answers) is built and tested offline; see [`backend/README.md`](backend/README.md), [`backend/BACKEND.md`](backend/BACKEND.md) and the plan in [`backend/docs/EXECUTION_PLAN.md`](backend/docs/EXECUTION_PLAN.md). The voice website (`apps/web`, W1–W6, see `apps/web/README.md`) is built on `@saarathi/voice-client` and the backend.
+Detailed status, remaining tasks and known limitations: **[`backend/docs/EXECUTION_PLAN.md` → Status report](backend/docs/EXECUTION_PLAN.md#status-report-11-oct-2026-0530-ist)**.
+
+- Extension milestones from [`docs/BUILD_PLAN.md`](docs/BUILD_PLAN.md) §9: done (PRs #0–#8).
+- Voice backend (`backend/`, PR #9): Bhashini ASR/MT/TTS in Telugu, Hindi and English, NVIDIA Nemotron; live-checked.
+- Live voice loop (`packages/voice-client`, `apps/voice` on :5176, PR #10): works end to end with typed requests and a microphone clip.
+- Voice website (`apps/web`, W1–W6, see `apps/web/README.md`): built on `@saarathi/voice-client` and the backend.
+- Reviews, alternatives, remove from cart, goodbye, Nemotron 3 Super for text, push to talk: merged from `ext/10-cart-remove-talk-key`.
+- Not done yet: a person speaking to it in all three languages, the NVDA pass, and the final report, video and slides.
