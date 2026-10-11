@@ -15,6 +15,7 @@ export const STATES = [
   'working',
   'speaking',
   'compare',
+  'details',
   'confirming',
   'handoff',
   'error',
@@ -33,6 +34,7 @@ const LINES = {
     best: 'Here are the best 5 options.',
     option1: 'Option 1, Redmi 13 5G, 13999 rupees, 4.2 stars, 5400 reviews.',
     compare: 'The Redmi costs less. The Motorola has the bigger battery.',
+    details: 'The Motorola G57 Power 5G costs 14999 rupees and is in stock.',
     confirm:
       'Add Motorola G57 Power 5G, 14999 rupees, quantity 1, to your Amazon cart? Please say yes or no.',
     signin:
@@ -48,6 +50,7 @@ const LINES = {
     best: 'ఇక్కడ ఉత్తమ 5 ఎంపికలు ఉన్నాయి.',
     option1: 'ఎంపిక 1, రెడ్‌మీ 13 5G, 13999 రూపాయలు, 4.2 స్టార్లు, 5400 సమీక్షలు.',
     compare: 'రెడ్‌మీ ధర తక్కువ. మోటరోలా బ్యాటరీ పెద్దది.',
+    details: 'మోటరోలా G57 పవర్ 5G ధర 14999 రూపాయలు, స్టాక్‌లో ఉంది.',
     confirm: 'మోటరోలా G57 పవర్ 5G, 14999 రూపాయలు, ఒకటి. దీన్ని మీ అమెజాన్ కార్ట్‌లో చేర్చమంటారా?',
     signin:
       'అమెజాన్ మిమ్మల్ని సైన్ ఇన్ చేయమని అడుగుతోంది. అమెజాన్ ట్యాబ్ తెరిచాను. మీరు సైన్ ఇన్ చేశాక నేను కొనసాగిస్తాను.',
@@ -63,6 +66,7 @@ const LINES = {
     best: 'ये रहे सबसे अच्छे 5 विकल्प।',
     option1: 'विकल्प 1, रेडमी 13 5G, 13999 रुपये, 4.2 स्टार, 5400 रिव्यू।',
     compare: 'रेडमी सस्ता है। मोटोरोला की बैटरी बड़ी है।',
+    details: 'मोटोरोला G57 पावर 5G की कीमत 14999 रुपये है और यह स्टॉक में है।',
     confirm: 'मोटोरोला G57 पावर 5G, 14999 रुपये, एक। क्या इसे आपके कार्ट में जोड़ दें?',
     signin:
       'अमेज़न आपसे साइन इन करने को कह रहा है। अमेज़न टैब खोल दिया गया है। साइन इन के बाद काम आगे चलेगा।',
@@ -219,6 +223,27 @@ export function fixture(
             },
           },
           suggestions: ['Add the first one to my cart', 'Tell me more about the Motorola', 'Repeat that'],
+        },
+      };
+    case 'details':
+      return {
+        state: {
+          ...base,
+          phase: 'speaking',
+          caption: { ...L('details'), who: 'saarathi' },
+          chunk: { index: 1, total: 3 },
+          results: {
+            kind: 'bullets',
+            heading: 'Motorola G57 Power 5G, 8 GB, 128 GB',
+            bullets: [
+              '6.7 inch 120 Hz display',
+              '7,000 mAh battery',
+              '8 GB RAM, 128 GB storage',
+              'In stock, sold by Amazon',
+            ],
+            links: [{ href: 'https://www.amazon.in/dp/B0SAMPLE02', label: 'Motorola G57 Power 5G' }],
+          },
+          suggestions: ['Add it to my cart', 'How are the reviews?', 'Repeat that'],
         },
       };
     case 'confirming':

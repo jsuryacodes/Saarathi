@@ -25,6 +25,7 @@ const STATES = [
   'working',
   'speaking',
   'compare',
+  'details',
   'confirming',
   'handoff',
   'error',
