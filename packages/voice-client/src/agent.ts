@@ -92,6 +92,8 @@ export interface VoiceAgentOptions {
   mode?: Mode;
   /** Play the te → hi → en greeting loop after start(). Default true. */
   greeting?: boolean;
+  /** Start the microphone listener (hands-free) in start(). Default true; false = only with setListening(true). */
+  listenOnStart?: boolean;
   /** Silence after each greeting, in ms. Default 5000 (BACKEND.md §5); 0 = straight on (push to talk). */
   greetingGapMs?: number;
   /** Rounds of te → hi → en. Default 2 (hands-free); push to talk plays it once. */
@@ -123,6 +125,10 @@ export interface VoiceAgent {
   rate: number;
   /** TTS voice. */
   voice: 'female' | 'male';
+  /** Which prompt the greeting loop plays: 'greeting' (default) or 'choose_modes' (the shopping-mode choice). */
+  greetingKey: FixedPromptKey;
+  /** Sent as `expect` to /api/understand: 'modes' while the user is choosing shopping modes. */
+  expect: 'modes' | undefined;
   /** The language the user chose (sent as `lang` to /api/understand); undefined = automatic. */
   language: Lang | undefined;
   readonly state: AgentState;
@@ -202,6 +208,8 @@ export function createVoiceAgent(opts: VoiceAgentOptions): VoiceAgent {
   let lastReply: Reply | undefined;
   let voice: 'female' | 'male' = 'female';
   let language: Lang | undefined;
+  let greetingKey: FixedPromptKey = 'greeting';
+  let expect: 'modes' | undefined;
   /** Chunks spoken so far: a turn that spoke something ends with the `done` earcon. */
   let spoken = 0;
   /** A question from Amazon that waits for the user (see the `question` event). */
@@ -407,6 +415,7 @@ export function createVoiceAgent(opts: VoiceAgentOptions): VoiceAgent {
       capabilities: extension.info?.capabilities,
       tts: 'first' as const,
       lang: language,
+      expect,
     };
     try {
       return await api.understand({ sessionId: await ensureSession(), ...req }, signal);
@@ -560,7 +569,7 @@ export function createVoiceAgent(opts: VoiceAgentOptions): VoiceAgent {
       for (const l of order) {
         if (signal.aborted) break;
         setState('speaking');
-        await playPrompt('greeting', l, signal);
+        await playPrompt(greetingKey, l, signal);
         if (signal.aborted) break;
         setState('listening');
         if (gap) await sleep(gap, signal);
@@ -625,6 +634,18 @@ export function createVoiceAgent(opts: VoiceAgentOptions): VoiceAgent {
     set language(l) {
       language = l;
     },
+    get greetingKey() {
+      return greetingKey;
+    },
+    set greetingKey(k) {
+      greetingKey = k;
+    },
+    get expect() {
+      return expect;
+    },
+    set expect(e) {
+      expect = e;
+    },
     on(event, cb) {
       const set = listeners.get(event) ?? new Set();
       listeners.set(event, set.add(cb));
@@ -647,99 +668,111 @@ export function createVoiceAgent(opts: VoiceAgentOptions): VoiceAgent {
         emit('error', { kind: offline ? 'offline' : 'backend', message: (e as Error).message });
         await player.speak(OFFLINE_LINE.en, 'en');
       }
-      if (opts.listener) {
-        mic = opts.listener({
-          onSpeechStart() {
-            // Barge-in: the user talks over Saarathi.
-            cancelGreeting();
-            if (state === 'speaking') {
-              turn?.abort();
-              player.stop();
-              setState('listening');
-            }
-          },
-          onSpeech: (wav) => void runTurn({ audio: wav }),
-          onError: (e) => emit('status', `Microphone problem: ${e.message}`),
-        });
-        // Don't hold the greeting back while Chrome's permission prompt is open: it tells the user what to do.
-        emit('status', 'Allow the microphone when Chrome asks, then just talk.');
-        mic.start().then(
-          () => {
-            emit('status', '');
-            emit('listening', true);
-            earcons?.play('mic open');
-          },
-          () => {
-            emit('listening', false);
-            emit('status', 'I cannot use the microphone. You can type your request instead.');
-          },
-        );
-      }
+      if (opts.listener && opts.listenOnStart !== false) void startMic();
       if (opts.greeting !== false && sessionId) void greet();
     },
-
     stop() {
-      cancelGreeting();
-      turn?.abort();
-      task?.cancel();
-      player.stop();
-      if (state !== 'off') setState('listening');
+      stopAll();
     },
-
     hush() {
       cancelGreeting();
       if (asking) player.stop();
-      else agent.stop();
+      else stopAll();
     },
-
     async say(textEn) {
-      if (state !== 'listening' || turn || greeting) return; // busy: what is going on speaks for itself
-      const ctl = new AbortController();
-      turn = ctl;
-      try {
-        await sayEnglish(textEn, ++turnSeq, ctl.signal);
-      } finally {
-        if (turn === ctl) {
-          turn = undefined;
-          setState(agent.state === 'off' ? 'off' : 'listening'); // destroy() may have run meanwhile
-        }
-      }
+      await sayIt(textEn);
     },
-
     async setListening(on) {
+      // Hands-free can be switched on mid-session (a shopping mode chosen after Start): make the listener now.
+      if (on && !mic && opts.listener) return void (await startMic());
       if (!mic) return;
       if (on) await mic.start();
       else await mic.pause();
       emit('listening', mic.listening);
     },
-
     sendText: (text) => (text.trim() ? runTurn({ text: text.trim() }) : Promise.resolve()),
     sendAudio: (wav) => runTurn({ audio: wav }),
-
     async repeat() {
-      const r = lastReply;
-      if (!r) return;
-      cancelGreeting();
-      turn?.abort();
-      player.stop();
-      const ctl = new AbortController();
-      turn = ctl;
-      try {
-        await playChunks(r, ++turnSeq, ctl.signal, []);
-      } finally {
-        if (turn === ctl) {
-          turn = undefined;
-          setState(state === 'off' ? 'off' : 'listening');
-        }
-      }
+      await repeatLast();
     },
-
     async destroy() {
-      agent.stop();
+      stopAll();
       setState('off');
       await mic?.destroy();
       mic = undefined;
     },
   };
+
+  /** The microphone listener (hands-free): made once, on start() or on the first setListening(true). */
+  function startMic(): Promise<void> {
+    if (!opts.listener || mic) return Promise.resolve();
+    mic = opts.listener({
+      onSpeechStart() {
+        // Barge-in: the user talks over Saarathi.
+        cancelGreeting();
+        if (state === 'speaking') {
+          turn?.abort();
+          player.stop();
+          setState('listening');
+        }
+      },
+      onSpeech: (wav) => void runTurn({ audio: wav }),
+      onError: (e) => emit('status', `Microphone problem: ${e.message}`),
+    });
+    // Don't hold the greeting back while Chrome's permission prompt is open: it tells the user what to do.
+    emit('status', 'Allow the microphone when Chrome asks, then just talk.');
+    return mic.start().then(
+      () => {
+        emit('status', '');
+        emit('listening', true);
+        earcons?.play('mic open');
+      },
+      () => {
+        emit('listening', false);
+        emit('status', 'I cannot use the microphone. You can type your request instead.');
+      },
+    );
+  }
+
+  function stopAll() {
+    cancelGreeting();
+    turn?.abort();
+    task?.cancel();
+    player.stop();
+    if (state !== 'off') setState('listening');
+  }
+
+  async function sayIt(textEn: string) {
+    if (state !== 'listening' || turn || greeting) return; // busy: what is going on speaks for itself
+    const ctl = new AbortController();
+    turn = ctl;
+    try {
+      await sayEnglish(textEn, ++turnSeq, ctl.signal);
+    } finally {
+      if (turn === ctl) {
+        turn = undefined;
+        setState(agent.state === 'off' ? 'off' : 'listening'); // destroy() may have run meanwhile
+      }
+    }
+  }
+
+  async function repeatLast() {
+    const r = lastReply;
+    if (!r) return;
+    cancelGreeting();
+    turn?.abort();
+    player.stop();
+    const ctl = new AbortController();
+    turn = ctl;
+    try {
+      await playChunks(r, ++turnSeq, ctl.signal, []);
+    } finally {
+      if (turn === ctl) {
+        turn = undefined;
+        setState(state === 'off' ? 'off' : 'listening');
+      }
+    }
+  }
+
   return agent;
 }

@@ -652,4 +652,68 @@ describe('voice agent turn loop', () => {
     await forced.start();
     await vi.waitFor(() => expect(played).toEqual(['hi']));
   });
+
+  it('opens with the shopping-mode choice and says it expects one, until told otherwise', async () => {
+    const api = fakeApi();
+    const player = fakePlayer();
+    const x = fakeExtension({});
+    const agent = createVoiceAgent({
+      api,
+      extension: x.ext,
+      player,
+      greetingCycles: 1,
+      greetingGapMs: 0,
+      dormant: false,
+    });
+    agent.greetingKey = 'choose_modes';
+    agent.expect = 'modes';
+    const greeting: boolean[] = [];
+    agent.on('greeting', (g) => greeting.push(g));
+    await agent.start();
+    await vi.waitFor(() => expect(greeting).toEqual([true, false]));
+    expect(player.played).toEqual([
+      'http://b/audio/te/choose_modes.wav',
+      'http://b/audio/hi/choose_modes.wav',
+      'http://b/audio/en/choose_modes.wav',
+    ]);
+    await agent.sendText('one and three');
+    expect(api.understand).toHaveBeenLastCalledWith(
+      expect.objectContaining({ expect: 'modes' }),
+      expect.anything(),
+    );
+    agent.expect = undefined;
+    await agent.sendText('phones');
+    expect(api.understand).toHaveBeenLastCalledWith(
+      expect.objectContaining({ expect: undefined }),
+      expect.anything(),
+    );
+  });
+
+  it('switches hands-free listening on mid-session when it did not listen from the start', async () => {
+    const started: string[] = [];
+    const listener = vi.fn(() => ({
+      listening: false,
+      start: vi.fn(async () => void started.push('start')),
+      pause: vi.fn(async () => void started.push('pause')),
+      destroy: vi.fn(async () => {}),
+      setStrict: vi.fn(),
+    }));
+    const x = fakeExtension({});
+    const agent = createVoiceAgent({
+      api: fakeApi(),
+      extension: x.ext,
+      player: fakePlayer(),
+      greeting: false,
+      listener,
+      listenOnStart: false,
+    });
+    await agent.start();
+    expect(listener).not.toHaveBeenCalled();
+    await agent.setListening(true);
+    expect(listener).toHaveBeenCalledTimes(1);
+    await agent.setListening(false);
+    await agent.setListening(true);
+    expect(listener).toHaveBeenCalledTimes(1);
+    expect(started).toEqual(['start', 'pause', 'start']);
+  });
 });
