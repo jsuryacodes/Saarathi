@@ -444,6 +444,29 @@ describe('voice agent turn loop', () => {
     expect(player.played).toEqual(['speak:a', 'speak:b']);
   });
 
+  it('when quiet, says nothing and asks for no audio, but still shows every line', async () => {
+    const api = fakeApi({
+      understand: vi.fn(async () =>
+        withIntent('search', [{ name: 'search_product', params: { query: 'phone' } }]),
+      ),
+      respond: vi.fn(async () => reply(chunk('one', { audio_url: null, audio_pending: true }), chunk('two'))),
+    });
+    const { agent, player, seen } = setup(api, {
+      search_product: (t) => t.resolve({ data: { items: [] } as never }),
+    });
+    const captions = seen('caption');
+    agent.quiet = true;
+    await agent.sendText('phones');
+    await agent.say('Hello');
+
+    expect(player.played).toEqual([]);
+    expect(api.tts).not.toHaveBeenCalled();
+    expect(api.understand).toHaveBeenCalledWith(expect.objectContaining({ tts: 'none' }), expect.anything());
+    expect(api.respond).toHaveBeenCalledWith(expect.objectContaining({ tts: 'none' }), expect.anything());
+    expect(api.speak).toHaveBeenCalledWith(expect.objectContaining({ tts: 'none' }), expect.anything());
+    expect(captions.map((c) => c.text)).toEqual(['phones', 'one', 'two', 'Hello']);
+  });
+
   it('a new request cancels the one in flight', async () => {
     let first = true;
     const api = fakeApi({

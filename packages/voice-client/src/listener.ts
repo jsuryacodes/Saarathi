@@ -23,6 +23,8 @@ export interface ListenerEvents {
   onSpeech(wav: Blob, seconds: number): void;
   onMisfire?(): void;
   onError?(e: Error): void;
+  /** Input level, 0–1, about 30 times a second while speech is being captured (0 when it ends): a level meter. */
+  onLevel?(level: number): void;
 }
 
 export interface VadListenerOptions extends ListenerEvents {
@@ -42,6 +44,12 @@ export function createVadListener(opts: VadListenerOptions): Listener {
   let vad: MicVAD | undefined;
   let loading: Promise<MicVAD> | undefined;
   let listening = false;
+  /** Between confirmed speech and its end: the stretch the level meter shows. */
+  let hearing = false;
+  const heard = () => {
+    hearing = false;
+    opts.onLevel?.(0);
+  };
 
   const load = () =>
     (loading ??= MicVAD.new({
@@ -56,9 +64,21 @@ export function createVadListener(opts: VadListenerOptions): Listener {
         ort.env.logLevel = 'error';
         ort.env.wasm.numThreads = 1; // threads need cross-origin isolation, which a plain page doesn't have
       },
-      onSpeechRealStart: () => opts.onSpeechStart(),
-      onVADMisfire: () => opts.onMisfire?.(),
-      onSpeechEnd: (audio) => opts.onSpeech(encodeWav16(audio), audio.length / SAMPLE_RATE),
+      onSpeechRealStart: () => {
+        hearing = true;
+        opts.onSpeechStart();
+      },
+      onFrameProcessed: (_p, f) => {
+        if (hearing) opts.onLevel?.(Math.min(1, Math.sqrt(f.reduce((s, v) => s + v * v, 0) / f.length) * 6));
+      },
+      onVADMisfire: () => {
+        heard();
+        opts.onMisfire?.();
+      },
+      onSpeechEnd: (audio) => {
+        heard();
+        opts.onSpeech(encodeWav16(audio), audio.length / SAMPLE_RATE);
+      },
     }).then(
       (v) => (vad = v),
       (e: unknown) => {
@@ -84,6 +104,7 @@ export function createVadListener(opts: VadListenerOptions): Listener {
     },
     async pause() {
       listening = false;
+      heard();
       await vad?.pause();
     },
     setStrict(strict) {

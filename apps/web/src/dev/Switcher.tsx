@@ -15,17 +15,19 @@ const lang = (['te', 'hi', 'en'] as const).find((l) => l === q.get('lang')) ?? '
 export default function Switcher(props: {
   dispatch: Dispatch<Event>;
   openPanel: (open: boolean) => void;
+  openHelp: (open: boolean) => void;
   openSettings: () => void;
 }) {
-  const { dispatch, openPanel, openSettings } = props;
+  const { dispatch, openPanel, openHelp, openSettings } = props;
   useEffect(() => {
     if (!state) return; // no ?state: the real flow from Start
     const f = fixture(state, lang);
     dispatch({ type: 'DEV_SET', state: f.state });
     if (f.panel) openPanel(true);
+    if (f.help) openHelp(true);
     if (f.settings) openSettings();
     document.documentElement.dataset.dev = state; // the screenshot script waits for this
-  }, [dispatch, openPanel, openSettings]);
+  }, [dispatch, openPanel, openHelp, openSettings]);
 
   if (q.has('shot')) return null;
   const link = (key: string, value: string, current: string) => {

@@ -1,7 +1,7 @@
 import { useEffect, useRef, type CSSProperties } from 'react';
 import type { Settings } from '../settings';
 import {
-  SPEC,
+  specFor,
   trackFor,
   workingWord,
   type AppState,
@@ -44,6 +44,7 @@ export function Now({ state, settings, act }: { state: AppState; settings: Setti
           ? 'Saarathi said'
           : 'Saarathi';
   const working = phase === 'working' && state.progress;
+  const spec = specFor(phase, state.handsfree);
   return (
     <section className="now" aria-labelledby="h-now">
       <h2 id="h-now" className="vh">
@@ -130,9 +131,10 @@ export function Now({ state, settings, act }: { state: AppState; settings: Setti
         <TalkKey
           phase={phase}
           // While working: the line Saarathi speaks for the extension's progress, in the user's language.
-          sub={working ? working.message : SPEC[phase].sub}
+          sub={working ? working.message : spec.sub}
           subLang={working ? working.lang : 'en'}
-          word={phase === 'working' ? workingWord(state.progress?.command) : SPEC[phase].key}
+          word={phase === 'working' ? workingWord(state.progress?.command) : spec.key}
+          handsfree={state.handsfree}
           act={act}
         />
         <div className="meter" aria-hidden="true">
@@ -161,9 +163,17 @@ const TAP_MS = 300;
 
 /**
  * Push to talk: hold Space and let go to send, or tap Space (or click, or Enter) once to start and again to send.
- * The key has focus on load, so a screen-reader user's Space reaches it.
+ * Hands-free: the microphone is always on, and the key silences Saarathi. The key has focus on load, so a
+ * screen-reader user's Space reaches it.
  */
-function TalkKey(props: { phase: Phase; word: string; sub: string; subLang: Lang; act: Actions }) {
+function TalkKey(props: {
+  phase: Phase;
+  word: string;
+  sub: string;
+  subLang: Lang;
+  handsfree: boolean;
+  act: Actions;
+}) {
   const { phase, act } = props;
   const spaceUp = useRef(false);
   const downAt = useRef(0);
@@ -175,7 +185,8 @@ function TalkKey(props: { phase: Phase; word: string; sub: string; subLang: Lang
       type="button"
       // Focus lands here on load and after Start (brief §6).
       autoFocus
-      aria-pressed={listening}
+      // A toggle only in push to talk, where it switches the microphone.
+      aria-pressed={props.handsfree ? undefined : listening}
       aria-keyshortcuts="Space"
       aria-describedby={props.sub ? 'talk-sub' : undefined}
       onKeyDown={(e) => {
