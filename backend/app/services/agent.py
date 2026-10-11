@@ -69,6 +69,12 @@ _ERROR_LINES = {
     "EXTENSION_UNAVAILABLE": "I cannot reach the Saarathi extension. Please check that it is installed and turned on.",
 }
 _GENERIC_ERROR = "Something went wrong on Amazon. Please try again."
+# Said when the extension connected to the page doesn't list a command the backend needs: an older build, or a page
+# opened before the extension was reloaded (seen live: "remove it from the cart" refused after an update).
+OUTDATED_EXTENSION = (
+    "Your Saarathi extension needs an update to do that. "
+    "Reload it on the Chrome extensions page, then reload this page and ask me again."
+)
 
 
 # ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -397,7 +403,7 @@ async def _route(u: Understanding, session: Session, resp: UnderstandResponse, c
 
     if intent == "remove_from_cart":
         if "remove_from_cart" not in caps:
-            return await reply("I cannot remove items from the cart yet. You can remove it on the Amazon cart page.")
+            return await reply(OUTDATED_EXTENSION)
         item = _resolve_cart_item(u, session)
         if not item:
             return await reply("Which item? Say: read my shopping cart. Then say, for example: remove the second item.")
@@ -419,15 +425,12 @@ async def _route(u: Understanding, session: Session, resp: UnderstandResponse, c
             return resp
         if intent == "reviews":
             if "get_reviews" not in caps:
-                return await reply(
-                    "I cannot read reviews yet. I can tell you the rating and the key features instead. "
-                    "Just say: tell me more."
-                )
+                return await reply(OUTDATED_EXTENSION)
             resp.commands = [Command(name="get_reviews", params={"asin": asin})]
             return resp
         if intent == "similar":
             if "get_similar" not in caps:
-                return await reply("I cannot look for similar products yet. Try a new search with a budget instead.")
+                return await reply(OUTDATED_EXTENSION)
             resp.commands = [Command(name="get_similar", params={"asin": asin})]
             return resp
         # add_to_cart: hold it behind the gate and ask.

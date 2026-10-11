@@ -62,9 +62,10 @@ const save = () => {
 const earcons = createEarcons();
 earcons.enabled = settings.earcons;
 const player = createPlayer();
+const extension = createSaarathiClient({ app: 'web', appVersion: '0.1.0' });
 const agent = createVoiceAgent({
   api: createBackendApi(BACKEND),
-  extension: createSaarathiClient({ app: 'web', appVersion: '0.1.0' }),
+  extension,
   player,
   earcons,
   listener: (events) => createVadListener({ ...events, assetPath: '/vad/' }),
@@ -308,4 +309,16 @@ document.addEventListener('keyup', (e) => {
   // Held: send on release. Tapped: keep recording until the next tap.
   if (sendOnRelease && performance.now() - downAt >= HOLD_MS) void talking.then(() => agent.stopTalking());
   sendOnRelease = false;
+});
+
+// ─── Extension updates ───────────────────────────────────────────────────────
+// A page stays connected to the extension build it loaded with. When the extension is reloaded (an update) or turned
+// off, this page can no longer reach it, and only a page reload reconnects it. Say so, instead of failing later.
+let toldExtensionGone = false;
+extension.onStatus((st) => {
+  if (st.connected || toldExtensionGone) return;
+  toldExtensionGone = true;
+  const text = 'The Saarathi extension was reloaded or turned off. Please reload this page.';
+  setDetail(text, true);
+  void player.speak(text, 'en');
 });

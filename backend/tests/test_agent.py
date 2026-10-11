@@ -93,7 +93,7 @@ async def test_unbuilt_extension_commands_get_a_spoken_answer_instead(fake):
     await _search_turn(fake, s)
     fake.understanding = understanding("reviews", item_ref=1)
     r = await agent.understand(s, audio=b"wav", capabilities=CAPS_NO_REVIEWS)
-    assert r.commands == [] and "cannot read reviews yet" in r.reply.chunks[0].text_en
+    assert r.commands == [] and "extension needs an update" in r.reply.chunks[0].text_en
 
     r = await agent.understand(s, audio=b"wav", capabilities=CAPS_NO_REVIEWS | {"get_reviews"})
     assert r.commands[0].model_dump() == {"name": "get_reviews", "params": {"asin": "B0TEST0001"}}
@@ -343,3 +343,15 @@ async def test_goodbye_from_the_llm_also_ends_it(fake):
     fake.understanding = understanding("goodbye", lang="hi")
     r = await agent.understand(s, text="अब मुझे कुछ नहीं चाहिए, चलता हूँ")
     assert (r.local_action, r.play_first) == ("end", "goodbye")
+
+
+async def test_an_outdated_extension_is_named_as_the_problem(fake):
+    # Live: a page still connected to an older extension build got "I cannot remove items from the cart yet".
+    s = sessions.create()
+    s.lang = "en"
+    await agent.respond(s, RespondRequest(session_id=s.id, intent="get_cart", extension_result=cart_result("B0CART0001")))
+    fake.understanding = understanding("remove_from_cart", lang="en", item_ref=1)
+    r = await agent.understand(s, text="remove the first item",
+                               capabilities={"search_product", "get_product_details", "add_to_cart", "get_cart"})
+    assert r.commands == [] and s.pending is None
+    assert "extension needs an update" in r.reply.chunks[0].text_en
