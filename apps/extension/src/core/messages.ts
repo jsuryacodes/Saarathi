@@ -26,6 +26,8 @@ export type ContentRequest =
   | { cmd: 'cartState' }
   /** The one write action: set quantity and click Add to Cart (via guardClick). */
   | { cmd: 'clickAddToCart'; asin: string; quantity: number }
+  /** Remove one product from the cart page showing in the tab (via guardClick), after the user said yes. */
+  | { cmd: 'clickRemoveFromCart'; asin: string }
   /** Click "No thanks" on a protection-plan / add-on offer if one is showing. */
   | { cmd: 'dismissAddOns' }
   | { cmd: 'readCart'; timeoutMs: number }

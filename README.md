@@ -18,6 +18,7 @@ The website and extension talk directly in the same browser (no server). The con
 | `get_cart`            | Reads the cart back.                                                                                                                              |
 | `get_reviews`         | What buyers say: star breakdown, Amazon's "Customers say" summary and topics (828 of 1,122 positive about quality), top 8 reviews.                |
 | `get_similar`         | Alternatives: the same kind of product within ±25% of the price, ranked, never the same model in another colour or size.                          |
+| `remove_from_cart`    | Asks the user to confirm, removes the product from the cart, verifies it's gone. Never touches checkout.                                          |
 
 Safety is enforced in code: every click goes through `guardClick` (no Buy Now / checkout / pay / sign-in, ever), every navigation through a URL guard, and sign-in, OTP and CAPTCHA pages are handed to the user, never filled in.
 

@@ -227,12 +227,23 @@ function renderResult(r: TaskResultPayload) {
     }
     case 'get_cart': {
       const ul = el('ul');
-      ul.append(
-        ...r.data.items.map((i) => el('li', `${i.title} × ${i.quantity ?? 1} — ${i.price?.display ?? ''}`)),
-      );
+      for (const i of r.data.items) {
+        const li = el('li', `${i.title} × ${i.quantity ?? 1} — ${i.price?.display ?? ''} `);
+        const asin = i.asin;
+        if (asin) li.append(button('Remove from cart', () => run({ name: 'remove_from_cart', asin })));
+        ul.append(li);
+      }
       out.push(ul);
       break;
     }
+    case 'remove_from_cart':
+      out.push(
+        el(
+          'p',
+          `${r.data.removed ? 'Removed' : 'Not removed'}: ${r.data.title}. Cart count: ${r.data.cartCount ?? 'unknown'}.`,
+        ),
+      );
+      break;
   }
   $('result').replaceChildren(...out);
 }

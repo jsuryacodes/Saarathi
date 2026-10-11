@@ -45,6 +45,7 @@ export const TIMEOUTS = {
     get_cart: 30_000,
     get_reviews: 30_000,
     get_similar: 45_000,
+    remove_from_cart: 45_000,
   },
   /** How long the user gets to sign in / pass a CAPTCHA / enter an OTP in the Amazon tab. */
   handoff: 180_000,

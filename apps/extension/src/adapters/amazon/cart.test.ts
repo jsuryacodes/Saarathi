@@ -7,6 +7,7 @@ import {
   cartCount,
   cartSubtotal,
   clickAddToCart,
+  clickRemoveFromCart,
   dismissAddOns,
   maxQuantity,
   parseCart,
@@ -111,5 +112,41 @@ describe('clickAddToCart', () => {
     expect(dismissAddOns(document)).toBe(true);
     expect(noThanks).toHaveBeenCalledOnce();
     expect(checkout).not.toHaveBeenCalled();
+  });
+});
+
+describe('clickRemoveFromCart', () => {
+  // The real cart page: one Samsung Galaxy M07 row with Delete, Save for later and "Proceed to Buy" in the same form.
+  const realCart = () => {
+    document.body.innerHTML = loadFixture('cart').body.innerHTML;
+    const clicks: string[] = [];
+    for (const b of document.querySelectorAll('input'))
+      vi.spyOn(b, 'click').mockImplementation(() => void clicks.push(b.getAttribute('name') ?? b.id));
+    return clicks;
+  };
+
+  it("clicks only that product's Delete on the real cart page", () => {
+    const clicks = realCart();
+    clickRemoveFromCart(document, 'B0FN7QTRPY');
+    expect(clicks).toHaveLength(1);
+    expect(clicks[0]).toMatch(/^submit\.delete/);
+  });
+
+  it('refuses a product that is not in the cart, clicking nothing', () => {
+    const clicks = realCart();
+    expect(() => clickRemoveFromCart(document, 'B0OTHER000')).toThrow(TaskError);
+    expect(clicks).toEqual([]);
+  });
+
+  it('never clicks a checkout control, even one dressed up as Delete', () => {
+    document.body.innerHTML = `
+      <form action="/gp/buy/spc/handlers/display.html">
+        <div class="sc-list-item" data-asin="B0FN7QTRPY" data-itemtype="active">
+          <input name="submit.delete.x" value="Delete" type="submit">
+        </div>
+      </form>`;
+    const click = vi.spyOn(document.querySelector('input')!, 'click');
+    expect(() => clickRemoveFromCart(document, 'B0FN7QTRPY')).toThrow(/checkout/);
+    expect(click).not.toHaveBeenCalled();
   });
 });

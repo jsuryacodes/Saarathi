@@ -165,6 +165,13 @@ export const CART = {
   /** Cart page rows; data-asin / data-producttitle / data-quantity / data-price carry the facts. */
   row: ['div.sc-list-item[data-asin][data-itemtype="active"]', '#sc-active-cart div.sc-list-item[data-asin]'],
   rowTitle: ['.sc-product-title .a-truncate-full', '.sc-product-title', '.a-truncate-full'],
+  /** A row's Delete control (removes every unit of that product). Inside the cart form, which posts to /cart. */
+  rowDelete: [
+    'input[name^="submit.delete"]',
+    '[data-feature-id="item-delete-button"]',
+    '.sc-action-delete input',
+    '[data-action="delete"] input',
+  ],
   rowPrice: ['.sc-product-price', '.apex-price-to-pay-value .a-offscreen', '.a-price .a-offscreen'],
 } as const;
 

@@ -55,6 +55,22 @@ export function clickAddToCart(doc: Document, href: string, asin: string, quanti
   guardClick(button);
 }
 
+/**
+ * Click Delete on the cart row of `asin`, after the user said yes. Refuses if that product isn't in the cart, so a
+ * changed page can never make it delete something else. Clicks only through guardClick.
+ */
+export function clickRemoveFromCart(doc: Document, asin: string): void {
+  const row = allOf(doc, CART.row).find((r) => r.getAttribute('data-asin')?.trim().toUpperCase() === asin);
+  if (!row)
+    throw new TaskError(
+      'CART_FAILED',
+      "That product isn't in your cart any more, so I didn't remove anything.",
+    );
+  const button = shown(row, CART.rowDelete);
+  if (!button) throw new TaskError('CART_FAILED', "I couldn't find the Delete button for that product.");
+  guardClick(button);
+}
+
 /** Decline a protection plan / add-on offer if one is showing. */
 export function dismissAddOns(root: Root): boolean {
   const button = shown(root, CART.noThanks);

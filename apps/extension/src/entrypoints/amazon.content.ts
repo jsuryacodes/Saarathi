@@ -5,6 +5,7 @@ import {
   cartCount,
   cartSubtotal,
   clickAddToCart,
+  clickRemoveFromCart,
   dismissAddOns,
   maxQuantity,
   parseCart,
@@ -117,6 +118,9 @@ export default defineContentScript({
             subtotal: cartSubtotal(document),
             maxQuantity: maxQuantity(document),
           } satisfies CartState;
+        case 'clickRemoveFromCart':
+          clickRemoveFromCart(document, req.asin);
+          return true;
         case 'clickAddToCart':
           clickAddToCart(document, location.href, req.asin, req.quantity);
           return {};
