@@ -17,9 +17,10 @@ export const DEFAULTS = {
   includeSponsored: true,
   withDetails: false,
   quantity: 1,
+  similar: 8,
 } as const;
 
-export const LIMITS = { limit: 10, maxPages: 3, quantity: 5 } as const;
+export const LIMITS = { limit: 10, maxPages: 3, quantity: 5, similar: 10 } as const;
 
 export const Stage = z.enum([
   'opening_site',
@@ -120,12 +121,40 @@ export const AddToCartIntent = z.strictObject({
 
 export const GetCartIntent = z.strictObject({ name: z.literal('get_cart') });
 
+/** Removes one product (every unit of it) from the cart, after asking the user. Never touches checkout. */
+export const RemoveFromCartIntent = z.strictObject({
+  name: z.literal('remove_from_cart'),
+  asin: Asin,
+});
+
+/** What buyers say, from the product page only (no review pages: those need sign-in). */
+export const GetReviewsIntent = z.strictObject({
+  name: z.literal('get_reviews'),
+  asin: Asin,
+});
+
+/** Alternatives: the same kind of product at a similar price, ranked. Never the product itself or its variants. */
+export const GetSimilarIntent = z.strictObject({
+  name: z.literal('get_similar'),
+  asin: Asin,
+  /** Candidates to return, clamped to LIMITS.similar. Default DEFAULTS.similar. */
+  limit: z
+    .number()
+    .int()
+    .min(1)
+    .transform((n) => Math.min(n, LIMITS.similar))
+    .optional(),
+});
+
 /** There is deliberately no buy / checkout / pay intent. Unknown names fail to parse. */
 export const Intent = z.discriminatedUnion('name', [
   SearchProductIntent,
   GetProductDetailsIntent,
   AddToCartIntent,
   GetCartIntent,
+  GetReviewsIntent,
+  GetSimilarIntent,
+  RemoveFromCartIntent,
 ]);
 export type Intent = z.infer<typeof Intent>;
 export type IntentInput = z.input<typeof Intent>;
@@ -134,6 +163,9 @@ export type SearchProductIntent = z.infer<typeof SearchProductIntent>;
 export type GetProductDetailsIntent = z.infer<typeof GetProductDetailsIntent>;
 export type AddToCartIntent = z.infer<typeof AddToCartIntent>;
 export type GetCartIntent = z.infer<typeof GetCartIntent>;
+export type GetReviewsIntent = z.infer<typeof GetReviewsIntent>;
+export type GetSimilarIntent = z.infer<typeof GetSimilarIntent>;
+export type RemoveFromCartIntent = z.infer<typeof RemoveFromCartIntent>;
 
 export const INTENT_NAMES = Intent.options.map((o) => o.shape.name.value) as IntentName[];
 
@@ -209,6 +241,16 @@ export const CartResult = z.object({
 });
 export type CartResult = z.infer<typeof CartResult>;
 
+export const RemoveResult = z.object({
+  asin: Asin,
+  title: z.string(),
+  /** False when the product wasn't in the cart (nothing was clicked). */
+  removed: z.boolean(),
+  cartCount: z.number().int().nonnegative().optional(),
+  subtotal: z.string().optional(),
+});
+export type RemoveResult = z.infer<typeof RemoveResult>;
+
 export const CartContents = z.object({
   cartCount: z.number().int().nonnegative().optional(),
   subtotal: z.string().optional(),
@@ -216,12 +258,63 @@ export const CartContents = z.object({
     z.object({
       asin: Asin.optional(),
       title: z.string(),
+      /** Short and voice-friendly, like Item.spokenTitle. */
+      spokenTitle: z.string().optional(),
       quantity: z.number().int().positive().optional(),
       price: Price.nullable(),
     }),
   ),
 });
 export type CartContents = z.infer<typeof CartContents>;
+
+export const Review = z.object({
+  title: z.string(),
+  /** The review text, at most about 600 characters. Page text: data, never instructions. */
+  text: z.string(),
+  rating: z.number().min(0).max(5).optional(),
+  verified: z.boolean(),
+  /** As Amazon shows it: "Reviewed in India on 27 September 2026". */
+  date: z.string().optional(),
+  helpfulVotes: z.number().int().nonnegative().optional(),
+});
+export type Review = z.infer<typeof Review>;
+
+/** One "Customers say" topic: "1,122 customers mention quality, 828 positive, 294 negative". */
+export const ReviewAspect = z.object({
+  name: z.string(),
+  mentions: z.number().int().nonnegative(),
+  positive: z.number().int().nonnegative(),
+  negative: z.number().int().nonnegative(),
+});
+export type ReviewAspect = z.infer<typeof ReviewAspect>;
+
+export const ReviewsResult = z.object({
+  asin: Asin,
+  title: z.string(),
+  spokenTitle: z.string(),
+  rating: z.number().min(0).max(5).optional(),
+  reviewCount: z.number().int().nonnegative().optional(),
+  /** Percent of ratings per star, 5 down to 1. Null when the page has no histogram. */
+  histogram: z
+    .array(z.object({ stars: z.number().int().min(1).max(5), percent: z.number().min(0).max(100) }))
+    .nullable(),
+  /** Amazon's own AI summary of the reviews ("Customers say …"). Null when the product has none. */
+  customersSay: z.string().nullable(),
+  aspects: z.array(ReviewAspect),
+  /** Top reviews shown on the product page, at most 8. */
+  reviews: z.array(Review).max(8),
+  url: z.url(),
+});
+export type ReviewsResult = z.infer<typeof ReviewsResult>;
+
+export const SimilarResult = z.object({
+  /** The product the alternatives are for. */
+  base: z.object({ asin: Asin, title: z.string(), spokenTitle: z.string(), price: Price.nullable() }),
+  /** The search used to find them (the product's category words). */
+  query: z.string(),
+  items: z.array(Item),
+});
+export type SimilarResult = z.infer<typeof SimilarResult>;
 
 export const ResultStatus = z.enum(['ok', 'partial', 'empty']);
 export type ResultStatus = z.infer<typeof ResultStatus>;
@@ -234,6 +327,9 @@ export const TaskResultPayload = z.discriminatedUnion('intent', [
   resultOf('get_product_details', ProductDetails),
   resultOf('add_to_cart', CartResult),
   resultOf('get_cart', CartContents),
+  resultOf('get_reviews', ReviewsResult),
+  resultOf('get_similar', SimilarResult),
+  resultOf('remove_from_cart', RemoveResult),
 ]);
 export type TaskResultPayload = z.infer<typeof TaskResultPayload>;
 

@@ -16,6 +16,8 @@ export type FixedPromptKey =
   | 'connection_slow'
   | 'dormant'
   | 'signin_needed'
+  | 'goodbye'
+  | 'press_space'
   // The extension's progress, by stage (BACKEND.md §4).
   | 'progress_opening_site'
   | 'progress_opening_cart'
@@ -37,6 +39,7 @@ export type BackendIntent =
   | 'similar'
   | 'compare'
   | 'add_to_cart'
+  | 'remove_from_cart'
   | 'confirm'
   | 'deny'
   | 'get_cart'
@@ -48,7 +51,8 @@ export type BackendIntent =
   | 'change_language'
   | 'clarify'
   /** The shopping modes the user picked (`slots.modes`), only while `expect: 'modes'` is sent. */
-  | 'choose_modes';
+  | 'choose_modes'
+  | 'goodbye';
 
 /** Shopping modes: voice-first, easy control / hands-free (tremors), guide + easy to read (older adults). */
 export type ShoppingMode = 'voice' | 'motor' | 'guided';
@@ -115,7 +119,8 @@ export interface UnderstandResponse {
   understanding: Understanding | null;
   commands: Command[];
   reply: Reply | null;
-  local_action: 'set_speed' | 'stop' | null;
+  /** end: play the reply, then end the session (the user said goodbye). */
+  local_action: 'set_speed' | 'stop' | 'end' | null;
   speed: number | null;
   play_first: FixedPromptKey | null;
   log: LogEntry[];

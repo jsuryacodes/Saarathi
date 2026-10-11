@@ -431,6 +431,8 @@ export function connectVoice(deps: VoiceDeps): Voice {
       );
     }),
     agent.on('lang', ({ lang, locked }) => dispatch({ type: 'LANG', lang, locked })),
+    // "Thank you" / "bye": the goodbye was said and the session is over; the next request starts a new one.
+    agent.on('ended', () => finishReply()),
   ];
 
   const micFailed = () => dispatch({ type: 'FAIL', problem: MIC });

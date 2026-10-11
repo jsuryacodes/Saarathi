@@ -10,6 +10,8 @@ export interface Player {
   playUrl(url: string, signal?: AbortSignal): Promise<void>;
   /** Browser speech, for chunks whose TTS failed or for when the backend is down. */
   speak(text: string, lang: Lang, signal?: AbortSignal): Promise<void>;
+  /** True when the browser has a voice for this language (most have English; Telugu is often missing). */
+  canSpeak(lang: Lang): boolean;
   stop(): void;
   readonly playing: boolean;
 }
@@ -61,13 +63,18 @@ export function createPlayer(): Player {
     });
   }
 
+  const voiceFor = (lang: Lang) =>
+    typeof speechSynthesis === 'undefined'
+      ? undefined
+      : speechSynthesis.getVoices().find((v) => v.lang.replace('_', '-').startsWith(SPEECH_LANG[lang]));
+
   function speak(text: string, lang: Lang, signal?: AbortSignal): Promise<void> {
     stop();
     if (signal?.aborted || typeof speechSynthesis === 'undefined' || !text.trim()) return Promise.resolve();
     return new Promise<void>((resolve) => {
       const u = new SpeechSynthesisUtterance(text);
       u.lang = SPEECH_LANG[lang];
-      const voice = speechSynthesis.getVoices().find((v) => v.lang.replace('_', '-').startsWith(u.lang));
+      const voice = voiceFor(lang);
       if (voice) u.voice = voice;
       u.rate = rate;
       const done = () => (signal?.removeEventListener('abort', stop), resolve());
@@ -91,6 +98,7 @@ export function createPlayer(): Player {
     },
     playUrl,
     speak,
+    canSpeak: (lang) => voiceFor(lang) !== undefined,
     stop,
   };
 }

@@ -7,8 +7,8 @@ Two rules live here in code, not in a prompt:
 
 Extension commands match packages/protocol exactly (its intents are strict objects, so an unknown key or a null
 is a BAD_REQUEST): search_product {query, minPrice?, maxPrice?, minRating?, brand?, sort?},
-get_product_details {asin}, add_to_cart {asin, quantity?}, get_cart {}. get_reviews / get_similar are planned
-(Phase 2) and only sent when the extension lists them in its capabilities.
+get_product_details {asin}, add_to_cart {asin, quantity?}, get_cart {}, get_reviews {asin}, get_similar {asin}.
+get_reviews / get_similar are only sent when the extension lists them in its capabilities (older builds don't).
 """
 
 import asyncio
@@ -20,7 +20,7 @@ from pydantic import ValidationError
 
 from app import prompts
 from app.clients import bhashini, llm
-from app.clients.http import UpstreamError
+from app.clients.http import UpstreamError, hedged
 from app.config import LANGS, get_settings
 from app.schemas import (
     Command,
@@ -35,6 +35,12 @@ from app.schemas import (
 )
 from app.services import analyze, lang as langs, modes, numbers, speech
 from app.session import CONFIRM_WINDOW_S, PendingAction, Session
+
+# The understanding call is what the user waits for in silence. Live, one hung NVIDIA call held a turn for 120 s
+# (60 s timeout, retried). So it gets 20 s, no retry on timeout, and after 4 s the other model gets the same
+# question (first answer wins). The text model usually answers in about 1 s.
+UNDERSTAND_TIMEOUT_S = 20.0
+UNDERSTAND_HEDGE_S = 4.0
 
 LOCK_CONFIDENCE = 0.7
 UNLOCK_CONFIDENCE = 0.5
@@ -59,10 +65,16 @@ _ERROR_LINES = {
     "BLOCKED_ACTION": "I cannot do that. For your safety I never buy or check out. I can only add things to your shopping cart.",
     "UNSUPPORTED_INTENT": "I cannot do that yet.",
     "BAD_REQUEST": "I cannot do that yet.",
-    "CART_FAILED": "I could not add it to the cart. Please try again.",
+    "CART_FAILED": "I could not change your shopping cart. Please try again.",
     "EXTENSION_UNAVAILABLE": "I cannot reach the Saarathi extension. Please check that it is installed and turned on.",
 }
 _GENERIC_ERROR = "Something went wrong on Amazon. Please try again."
+# Said when the extension connected to the page doesn't list a command the backend needs: an older build, or a page
+# opened before the extension was reloaded (seen live: "remove it from the cart" refused after an update).
+OUTDATED_EXTENSION = (
+    "Your Saarathi extension needs an update to do that. "
+    "Reload it on the Chrome extensions page, then reload this page and ask me again."
+)
 
 
 # ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -93,6 +105,19 @@ def parse_understanding(obj: dict[str, Any]) -> Understanding:
     return u
 
 
+def _chosen(obj: dict[str, Any], u: Understanding, transcripts: dict[str, str]) -> str:
+    """The transcript the LLM picked, copied by code. The LLM names it ("chosen": "te") instead of copying it: live,
+    one model stopped in the middle of copying Telugu text (broken JSON) and another slipped a Tamil word into it."""
+    key = obj.get("chosen")
+    if isinstance(key, str) and key in transcripts:
+        return transcripts[key]
+    if u.detected_lang in transcripts:
+        return transcripts[u.detected_lang]
+    if len(transcripts) == 1:
+        return next(iter(transcripts.values()))
+    return u.chosen_transcript
+
+
 def _context(session: Session) -> str:
     pending = session.pending_action()
     lines = [
@@ -104,6 +129,8 @@ def _context(session: Session) -> str:
         lines.append(f"LAST_RESULTS:\n{analyze.untrusted(brief)}")
     else:
         lines.append("LAST_RESULTS: none")
+    if session.last_cart:
+        lines.append(f"LAST_CART:\n{analyze.untrusted(session.last_cart)}")
     if session.last_product:
         p = {k: session.last_product.get(k) for k in ("asin", "spokenTitle", "title")}
         lines.append(f"LAST_PRODUCT:\n{analyze.untrusted(p)}")
@@ -130,6 +157,28 @@ def _resolve_product(u: Understanding, session: Session) -> dict[str, Any] | Non
         return {"asin": p["asin"], "title": p.get("spokenTitle") or p.get("title"), "price_inr": p.get("price_inr")}
     if len(session.last_results) == 1:
         return session.last_results[0]
+    return None
+
+
+def _resolve_cart_item(u: Understanding, session: Session) -> dict[str, Any] | None:
+    """→ {asin, title} to remove: an ASIN, "the second item" in the cart as last read out (else in the last
+    results), else the product just added, else the last product talked about, else the cart's only item."""
+    asin = (u.slots.asin or "").strip().upper()
+    if _ASIN.match(asin):
+        return next((i for i in session.last_cart if i.get("asin") == asin), {"asin": asin, "title": "this product"})
+    if u.slots.item_ref is not None:
+        for pool in (session.last_cart, session.last_results):
+            for i in pool:
+                if i.get("rank") == u.slots.item_ref and i.get("asin"):
+                    return {"asin": i["asin"], "title": i.get("title") or "this product"}
+        return None
+    if session.last_added:
+        return session.last_added
+    if session.last_product and session.last_product.get("asin"):
+        p = session.last_product
+        return {"asin": p["asin"], "title": p.get("spokenTitle") or p.get("title") or "this product"}
+    if len(session.last_cart) == 1:
+        return session.last_cart[0]
     return None
 
 
@@ -231,14 +280,30 @@ async def understand(session: Session, *, audio: bytes | None = None, text: str 
         if choice:
             return await _choose_modes(session, resp, choice)
 
+    # Goodbye, in any language, ends the session without an LLM call. With three ASR transcripts, only a transcript
+    # in its own model's language counts (a wrong model writes nonsense in its script).
+    for key, text in transcripts.items():
+        bye = langs.detect_goodbye(text)
+        if bye and key in (bye, "typed"):
+            return _goodbye(resp, session, bye)
+
     # 2. LLM #1 reads the transcripts (Telugu/Hindi directly: the sandbox has no te→en / hi→en MT).
     user = _context(session) + "\nTRANSCRIPTS:\n" + "\n".join(f'{k}: "{v}"' for k, v in transcripts.items())
     if expect == "modes":
         user = "EXPECTING: the user is choosing shopping modes (see choose_modes).\n" + user
+    models = llm.text_models()
+
+    def ask(model: str):
+        return llm.chat_json("llm_understand", prompts.UNDERSTAND_SYSTEM, user, timeout=UNDERSTAND_TIMEOUT_S,
+                             model=model)
+
     try:
-        obj, ms = await llm.chat_json("llm_understand", prompts.UNDERSTAND_SYSTEM, user)
-        log.append(LogEntry(stage="llm_understand", ms=ms, detail=get_settings().nvidia_model))
+        # The fast text model first; if it hasn't answered after UNDERSTAND_HEDGE_S, the other model gets the same
+        # question and the first good answer wins.
+        obj, ms = await hedged(lambda: ask(models[0]), UNDERSTAND_HEDGE_S, second=lambda: ask(models[-1]))
+        log.append(LogEntry(stage="llm_understand", ms=ms, detail=str(obj.pop(llm.MODEL_KEY, models[0]))))
         u = parse_understanding(obj)
+        u.chosen_transcript = _chosen(obj, u, transcripts)
     except UpstreamError as e:
         log.append(LogEntry(stage="llm_understand", ms=0, detail=f"failed: {e.message}"))
         only = next(iter(transcripts.values()))
@@ -247,6 +312,8 @@ async def understand(session: Session, *, audio: bytes | None = None, text: str 
             return _fixed(resp, session, "connection_slow")
         u = Understanding(detected_lang=switch, lang_confidence=1.0, chosen_transcript=only,
                           intent="change_language", slots=Slots(target_lang=switch))
+    if u.intent == "goodbye":
+        return _goodbye(resp, session, u.detected_lang if u.detected_lang in LANGS else session.lang)
     if u.intent == "search":
         # The budget is read from the user's own words in code whenever they say one clearly ("under 2000",
         # "पंद्रह हज़ार से कम", "పదిహేను వేల లోపు"), and that wins over the LLM: live, the LLM missed Telugu number
@@ -308,7 +375,7 @@ async def understand(session: Session, *, audio: bytes | None = None, text: str 
     if u.intent in ("deny", "cancel"):
         session.pending = None
         if pending:
-            resp.reply = await _say(session, "Okay, I will not add it.")
+            resp.reply = await _say(session, "Okay, I will leave your shopping cart as it is.")
         elif u.intent == "cancel":
             resp.local_action = "stop"
             resp.reply = await _say(session, "Okay, stopped.")
@@ -346,6 +413,17 @@ async def _choose_modes(session: Session, resp: UnderstandResponse, choice: "mod
     return resp
 
 
+def _goodbye(resp: UnderstandResponse, session: Session, lang: str) -> UnderstandResponse:
+    """Thank the user in the language they said goodbye in, and tell the client to end the session."""
+    session.pending = None
+    _sync(resp, session)
+    resp.lang = lang if lang in LANGS else session.lang
+    resp.local_action = "end"
+    resp.play_first = "goodbye"
+    resp.reply = RespondResponse(lang=resp.lang)
+    return resp
+
+
 def _sync(resp: UnderstandResponse, session: Session) -> None:
     resp.lang, resp.lang_locked = session.lang, session.lang_locked
 
@@ -364,6 +442,18 @@ async def _route(u: Understanding, session: Session, resp: UnderstandResponse, c
         resp.commands = [Command(name="search_product", params=params)]
         return resp
 
+    if intent == "remove_from_cart":
+        if "remove_from_cart" not in caps:
+            return await reply(OUTDATED_EXTENSION)
+        item = _resolve_cart_item(u, session)
+        if not item:
+            return await reply("Which item? Say: read my shopping cart. Then say, for example: remove the second item.")
+        session.pending = PendingAction(
+            command={"name": "remove_from_cart", "params": {"asin": item["asin"]}}, title=item["title"],
+            expires_at=time.time() + CONFIRM_WINDOW_S,
+        )
+        return await reply(f"Remove {item['title']} from your shopping cart? Please say yes or no.")
+
     if intent in ("product_details", "reviews", "similar", "add_to_cart"):
         product = _resolve_product(u, session)
         if not product:
@@ -376,15 +466,12 @@ async def _route(u: Understanding, session: Session, resp: UnderstandResponse, c
             return resp
         if intent == "reviews":
             if "get_reviews" not in caps:
-                return await reply(
-                    "I cannot read reviews yet. I can tell you the rating and the key features instead. "
-                    "Just say: tell me more."
-                )
+                return await reply(OUTDATED_EXTENSION)
             resp.commands = [Command(name="get_reviews", params={"asin": asin})]
             return resp
         if intent == "similar":
             if "get_similar" not in caps:
-                return await reply("I cannot look for similar products yet. Try a new search with a budget instead.")
+                return await reply(OUTDATED_EXTENSION)
             resp.commands = [Command(name="get_similar", params={"asin": asin})]
             return resp
         # add_to_cart: hold it behind the gate and ask.
@@ -465,10 +552,12 @@ async def respond(session: Session, req: RespondRequest) -> RespondResponse:
         sentences, display = await _respond_compare(session, ext, log)
     elif req.intent == "similar":
         sentences, display = await _respond_similar(session, data, log)
+    elif req.intent == "remove_from_cart" or (isinstance(ext, dict) and ext.get("intent") == "remove_from_cart"):
+        sentences, display = _respond_removed(session, data)
     elif req.intent in ("confirm", "add_to_cart"):
-        sentences, display = _respond_added(data)
+        sentences, display = _respond_added(session, data)
     elif req.intent == "get_cart":
-        sentences, display = _respond_cart(data)
+        sentences, display = _respond_cart(session, data)
     else:
         sentences = [summary or "Done."]
 
@@ -635,7 +724,10 @@ async def _respond_similar(session, data, log):
     if not candidates:
         return ["I could not find similar products."], Display()
     try:
-        picks, entry = await analyze.similar(session.last_product or {}, candidates)
+        # The extension's get_similar result carries its base product, so "similar to the second one" works
+        # straight after a search, when no product has been read out yet.
+        base = data.get("base") if isinstance(data, dict) and isinstance(data.get("base"), dict) else None
+        picks, entry = await analyze.similar(base or session.last_product or {}, candidates)
         log.append(entry)
     except UpstreamError as e:
         log.append(LogEntry(stage="llm_similar", ms=0, detail=f"failed: {e.message}"))
@@ -649,12 +741,14 @@ async def _respond_similar(session, data, log):
     return s, Display(heading="Similar products", bullets=s[1:-1], links=_links(items))
 
 
-def _respond_added(data):
+def _respond_added(session, data):
     if not isinstance(data, dict):
         return [_ERROR_LINES["CART_FAILED"]], Display()
     title = data.get("title") or "the item"
     if not data.get("added"):
         return [_ERROR_LINES["CART_FAILED"]], Display(heading="Not added")
+    if data.get("asin"):
+        session.last_added = {"asin": data["asin"], "title": title}
     s = [f"Done. I added {title} to your shopping cart."]
     if data.get("cartCount") is not None:
         n = data["cartCount"]
@@ -662,8 +756,30 @@ def _respond_added(data):
     return s, Display(heading="Added to cart", bullets=[title])
 
 
-def _respond_cart(data):
+def _respond_removed(session, data):
+    if not isinstance(data, dict):
+        return [_ERROR_LINES["CART_FAILED"]], Display()
+    if not data.get("removed"):
+        return ["That product is not in your shopping cart, so I did not remove anything."], Display(heading="Not in cart")
+    title = data.get("title") or "the item"
+    asin = data.get("asin")
+    kept = [i for i in session.last_cart if i.get("asin") != asin]
+    session.last_cart = [{**i, "rank": n} for n, i in enumerate(kept, 1)]
+    if session.last_added and session.last_added.get("asin") == asin:
+        session.last_added = None
+    s = [f"Done. I removed {title} from your shopping cart."]
+    if data.get("cartCount") is not None:
+        n = data["cartCount"]
+        s.append(f"You now have {n} item{'s' if n != 1 else ''} in your shopping cart.")
+    return s, Display(heading="Removed from cart", bullets=[title])
+
+
+def _respond_cart(session, data):
     items = data.get("items") or [] if isinstance(data, dict) else []
+    session.last_cart = [
+        {"rank": n, "asin": i["asin"], "title": i.get("spokenTitle") or i.get("title") or "item"}
+        for n, i in enumerate(items, 1) if isinstance(i, dict) and i.get("asin")
+    ]
     if not items:
         return ["Your shopping cart is empty."], Display(heading="Your cart", bullets=[])
     count = data.get("cartCount") or len(items)

@@ -79,6 +79,47 @@ export const PRODUCT = {
   detailBullets: ['#detailBullets_feature_div li'],
 } as const;
 
+/** The review sections of a product page (no review pages: those need sign-in). */
+export const REVIEWS = {
+  /** One row per star level; the aria-label reads "61 percent of reviews have 5 stars". */
+  histogramRows: [
+    '#histogramTable [aria-label*="percent of reviews"]',
+    '#cm_cr_dp_d_rating_histogram [aria-label*="percent of reviews"]',
+    '#histogramTable li',
+    '#histogramTable tr',
+  ],
+  /** Amazon's AI summary block: found by its "Customers say" heading, then the widget around it. */
+  customersSayHeading: ['h2', 'h3', '[data-hook="cr-insights-widget-header"]'],
+  customersSayWidget: ['.celwidget', '[data-hook="cr-insights-widget"]', '#product-summary'],
+  customersSayText: ['p', 'span', '[data-hook="cr-summarization-content"]'],
+  /** "1122 customers mention quality, 828 positive, 294 negative". */
+  aspects: ['[id^="rh_controls_aspect_"]', '[data-hook="cr-insights-aspect"]'],
+  review: ['[data-hook="review"]', '#cm-cr-dp-review-list [id^="customer_review"]'],
+  /** Each review card holds a hidden copy of itself (image popover): never read from it. */
+  reviewCopy: ['[data-hook="media-popover-container"]', '[data-hook="modal-content-container"]'],
+  reviewTitle: [
+    '[data-hook="reviewTitle"]',
+    '[data-hook="review-title"] > span:not(.a-letter-space):not(.a-icon-alt)',
+    '[data-hook="review-title"]',
+  ],
+  reviewText: [
+    '[data-hook="reviewRichContentContainer"]',
+    '[data-hook="review-body"] [data-hook="review-collapsed"]',
+    '[data-hook="review-body"]',
+    '[data-hook="reviewText"]',
+  ],
+  reviewRating: ['[data-hook="review-star-rating"]', '[data-hook="cmps-review-star-rating"]'],
+  reviewDate: ['[data-hook="review-date"]'],
+  verified: ['[data-hook="avp-badge"]', '[data-hook="avp-badge-linkless"]'],
+  helpful: ['[data-hook="helpful-vote-statement"]'],
+} as const;
+
+/** Category trail ("Electronics › Mobiles & Accessories › Smartphones"), used to find similar products. */
+export const BREADCRUMBS = [
+  '#wayfinding-breadcrumbs_feature_div li:not(.a-breadcrumb-divider) a',
+  '#wayfinding-breadcrumbs_container li a',
+] as const;
+
 export const CART = {
   /** Cart badge in the header: "3". */
   count: ['#nav-cart-count'],
@@ -124,7 +165,20 @@ export const CART = {
   /** Cart page rows; data-asin / data-producttitle / data-quantity / data-price carry the facts. */
   row: ['div.sc-list-item[data-asin][data-itemtype="active"]', '#sc-active-cart div.sc-list-item[data-asin]'],
   rowTitle: ['.sc-product-title .a-truncate-full', '.sc-product-title', '.a-truncate-full'],
+  /** A row's Delete control (removes every unit of that product). Inside the cart form, which posts to /cart. */
+  rowDelete: [
+    'input[name^="submit.delete"]',
+    '[data-feature-id="item-delete-button"]',
+    '.sc-action-delete input',
+    '[data-action="delete"] input',
+  ],
   rowPrice: ['.sc-product-price', '.apex-price-to-pay-value .a-offscreen', '.a-price .a-offscreen'],
+  /**
+   * Every row carries a hidden "… was removed from Shopping Cart" message. After Delete, Amazon shows it in place and
+   * keeps the row and its data-asin (seen live), so a live page lists removed items until it is reloaded.
+   */
+  rowRemovedMsg: ['.sc-list-item-removed-msg', '[data-feature-id="delete-success-message"]'],
+  rowContent: ['.sc-list-item-content'],
 } as const;
 
 export const DETECT = {

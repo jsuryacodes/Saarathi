@@ -7,9 +7,11 @@ import {
   cartCount,
   cartSubtotal,
   clickAddToCart,
+  clickRemoveFromCart,
   dismissAddOns,
   maxQuantity,
   parseCart,
+  removedInPlace,
 } from './cart';
 import { detectPage } from './detect';
 import { loadFixture } from './fixtures';
@@ -111,5 +113,71 @@ describe('clickAddToCart', () => {
     expect(dismissAddOns(document)).toBe(true);
     expect(noThanks).toHaveBeenCalledOnce();
     expect(checkout).not.toHaveBeenCalled();
+  });
+});
+
+describe('clickRemoveFromCart', () => {
+  // The real cart page: one Samsung Galaxy M07 row with Delete, Save for later and "Proceed to Buy" in the same form.
+  const realCart = () => {
+    document.body.innerHTML = loadFixture('cart').body.innerHTML;
+    const clicks: string[] = [];
+    for (const b of document.querySelectorAll('input'))
+      vi.spyOn(b, 'click').mockImplementation(() => void clicks.push(b.getAttribute('name') ?? b.id));
+    return clicks;
+  };
+
+  it("clicks only that product's Delete on the real cart page", () => {
+    const clicks = realCart();
+    clickRemoveFromCart(document, 'B0FN7QTRPY');
+    expect(clicks).toHaveLength(1);
+    expect(clicks[0]).toMatch(/^submit\.delete/);
+  });
+
+  it('refuses a product that is not in the cart, clicking nothing', () => {
+    const clicks = realCart();
+    expect(() => clickRemoveFromCart(document, 'B0OTHER000')).toThrow(TaskError);
+    expect(clicks).toEqual([]);
+  });
+
+  it('never clicks a checkout control, even one dressed up as Delete', () => {
+    document.body.innerHTML = `
+      <form action="/gp/buy/spc/handlers/display.html">
+        <div class="sc-list-item" data-asin="B0FN7QTRPY" data-itemtype="active">
+          <input name="submit.delete.x" value="Delete" type="submit">
+        </div>
+      </form>`;
+    const click = vi.spyOn(document.querySelector('input')!, 'click');
+    expect(() => clickRemoveFromCart(document, 'B0FN7QTRPY')).toThrow(/checkout/);
+    expect(click).not.toHaveBeenCalled();
+  });
+});
+
+describe('removedInPlace (live: Amazon keeps a deleted row and shows "was removed" in it)', () => {
+  const row = (msgShown: boolean) => {
+    document.body.innerHTML = `
+      <div class="a-row sc-list-item" data-asin="B0FN7QTRPY" data-itemtype="active" data-producttitle="Caruso Italy Handkerchief, Pack of 6">
+        <div class="sc-list-item-removed-msg">Caruso Italy Handkerchief was removed from Shopping Cart.</div>
+        <div class="sc-list-item-content">…</div>
+      </div>`;
+    const el = document.querySelector('.sc-list-item')!;
+    vi.spyOn(el.querySelector('.sc-list-item-removed-msg')!, 'checkVisibility').mockReturnValue(msgShown);
+    vi.spyOn(el.querySelector('.sc-list-item-content')!, 'checkVisibility').mockReturnValue(!msgShown);
+    return el;
+  };
+
+  it('a row showing its "was removed" message is not in the cart any more', () => {
+    expect(removedInPlace(row(true))).toBe(true);
+    expect(parseCart(document).items).toEqual([]);
+  });
+
+  it('a normal row is', () => {
+    expect(removedInPlace(row(false))).toBe(false);
+    expect(parseCart(document).items).toMatchObject([
+      {
+        asin: 'B0FN7QTRPY',
+        title: 'Caruso Italy Handkerchief, Pack of 6',
+        spokenTitle: 'Caruso Italy Handkerchief',
+      },
+    ]);
   });
 });

@@ -4,6 +4,7 @@ import type {
   ErrorPayload,
   IntentName,
   ProductDetails,
+  ReviewsResult,
   Stage,
 } from '@saarathi/protocol';
 import type { PageKind } from '../adapters/amazon/detect';
@@ -25,6 +26,8 @@ export type ContentRequest =
   | { cmd: 'cartState' }
   /** The one write action: set quantity and click Add to Cart (via guardClick). */
   | { cmd: 'clickAddToCart'; asin: string; quantity: number }
+  /** Remove one product from the cart page showing in the tab (via guardClick), after the user said yes. */
+  | { cmd: 'clickRemoveFromCart'; asin: string }
   /** Click "No thanks" on a protection-plan / add-on offer if one is showing. */
   | { cmd: 'dismissAddOns' }
   | { cmd: 'readCart'; timeoutMs: number }
@@ -56,6 +59,10 @@ export interface ProductPage {
   href: string;
   /** Set when kind is 'product'. */
   details?: ProductDetails;
+  /** What buyers say (product page sections only). Set when kind is 'product'. */
+  reviews?: ReviewsResult;
+  /** Search words for "the same kind of product", from the breadcrumb trail ("Smartphones"). */
+  category?: string;
 }
 
 export interface CartState {

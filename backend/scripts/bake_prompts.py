@@ -82,6 +82,7 @@ async def bake_one(lang: str, key: str, text: str) -> None:
 
 
 async def main(keys: list[str]) -> int:
+    """Bakes the named prompts (e.g. `goodbye press_space`), or all of them when none are named."""
     unknown = set(keys) - set(FIXED_PROMPTS)
     if unknown:
         print(f"unknown prompt keys: {', '.join(sorted(unknown))}")

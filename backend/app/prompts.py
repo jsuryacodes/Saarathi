@@ -28,7 +28,7 @@ Return ONLY this JSON object:
 {{
   "detected_lang": "te" | "hi" | "en" | "unknown",
   "lang_confidence": number 0..1,
-  "chosen_transcript": "the transcript you used, verbatim",
+  "chosen": "te" | "hi" | "en" | "typed",   // the KEY of the transcript you used; never copy its text
   "normalized_query_en": "what the user wants, in plain English",
   "intent": one of the intents below,
   "slots": {{
@@ -56,6 +56,8 @@ Intents:
 - similar: alternatives to a product ("show me something similar", "cheaper options like this").
 - compare: compare 2-3 products from LAST_RESULTS ("compare the first and third").
 - add_to_cart: put a product in the cart ("add it to my cart", "buy the first one" -> add_to_cart; we never check out).
+- remove_from_cart: take a product out of the cart ("remove it", "delete the second item from my cart", "इसे कार्ट से हटाओ",
+  "కార్ట్ నుండి తీసేయండి"). item_ref is the item's number in the cart when the cart was just read out.
 - confirm: yes / అవును / हाँ / okay / sure, answering a pending question.
 - deny: no / వద్దు / नहीं, answering a pending question.
 - get_cart: what is in my cart.
@@ -67,6 +69,7 @@ Intents:
   1 "voice" (voice-first support, for blind users), 2 "motor" (easy control and hands-free, for shaky hands or
   tremors), 3 "guided" (a guide and easy-to-read shopping, for older adults). Put every option they want in
   slots.modes, e.g. "my eyes are weak and I am old" -> ["voice", "guided"]. A product request is NOT choose_modes.
+- goodbye: the user is finishing ("thank you", "bye", "that's all", "धन्यवाद", "ధన్యవాదాలు") and asks for nothing else.
 
 Rules:
 - If PENDING_QUESTION is set and the user says yes or no in any language, the intent is confirm or deny.
@@ -116,7 +119,9 @@ REVIEWS_SYSTEM = f"""You summarise Amazon.in customer reviews for a blind shoppe
 {_UNTRUSTED_RULE}
 {_SPOKEN_STYLE}
 
-Input has a star histogram, Amazon's "Customers say" summary and some top reviews; any part can be null.
+Input has a star histogram (percent per star), Amazon's "Customers say" summary, "aspects" (topics with how many
+buyers mention them and how many of those are positive or negative) and some top reviews; any part can be null or
+empty. Trust the aspect counts and the histogram over any single review: they cover thousands of buyers.
 Return ONLY this JSON object:
 {{
   "pros": ["up to 3 short points many buyers agree on"],

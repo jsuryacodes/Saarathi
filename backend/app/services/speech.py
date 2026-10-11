@@ -21,7 +21,7 @@ while the other sentences are still being translated.
 import asyncio
 
 from app.clients import bhashini
-from app.clients.http import UpstreamError
+from app.clients.http import UpstreamError, hedged
 from app.config import get_settings
 from app.schemas import Chunk, LogEntry, RespondResponse
 from app.services import text_prep
@@ -39,28 +39,6 @@ async def _gather_limited(coros, limit: int):
             return await c
 
     return await asyncio.gather(*(run(c) for c in coros), return_exceptions=True)
-
-
-async def hedged(make, after: float):
-    """Tail-latency guard ("The Tail at Scale"): if make()'s call isn't done after `after` s, start a second one and
-    return whichever succeeds first. Only for cheap, idempotent calls that the service can serve in parallel (MT),
-    never for TTS, which the sandbox serves one at a time."""
-    first = asyncio.ensure_future(make())
-    done, _ = await asyncio.wait({first}, timeout=after)
-    if done:
-        return first.result()
-    pending = {first, asyncio.ensure_future(make())}
-    error: BaseException | None = None
-    while pending:
-        done, pending = await asyncio.wait(pending, return_when=asyncio.FIRST_COMPLETED)
-        for t in done:
-            if t.exception() is None:
-                for p in pending:
-                    p.cancel()
-                return t.result()
-            error = t.exception()
-    assert error is not None
-    raise error
 
 
 def _pieces(text: str, first: bool) -> list[str]:

@@ -142,7 +142,10 @@ function hideQuestion() {
 function renderResult(r: TaskResultPayload) {
   const out: HTMLElement[] = [el('p', r.summary)];
   switch (r.intent) {
-    case 'search_product': {
+    case 'search_product':
+    case 'get_similar': {
+      if (r.intent === 'get_similar')
+        out.push(el('p', `Alternatives to ${r.data.base.spokenTitle} (searched: ${r.data.query})`));
       const ol = el('ol');
       for (const it of r.data.items) {
         const li = el('li');
@@ -161,6 +164,8 @@ function renderResult(r: TaskResultPayload) {
           el('div', facts.join(' · ')),
           el('div', it.reasons.join('; ')),
           button(`Details for #${it.rank}`, () => run({ name: 'get_product_details', asin: it.asin })),
+          button(`Reviews for #${it.rank}`, () => run({ name: 'get_reviews', asin: it.asin })),
+          button(`Similar to #${it.rank}`, () => run({ name: 'get_similar', asin: it.asin })),
           button(`Add #${it.rank} to cart`, () => run({ name: 'add_to_cart', asin: it.asin })),
         );
         if (it.details) li.append(el('div', `Details: ${it.details.bullets.slice(0, 2).join(' / ')}`));
@@ -197,14 +202,48 @@ function renderResult(r: TaskResultPayload) {
         ),
       );
       break;
+    case 'get_reviews': {
+      const d = r.data;
+      out.push(el('h3', d.spokenTitle));
+      if (d.histogram) out.push(el('p', d.histogram.map((h) => `${h.stars}★ ${h.percent}%`).join(' · ')));
+      if (d.customersSay) out.push(el('p', `Customers say: ${d.customersSay}`));
+      if (d.aspects.length) {
+        const ul = el('ul');
+        ul.append(
+          ...d.aspects.map((a) =>
+            el('li', `${a.name}: ${a.positive} positive, ${a.negative} negative of ${a.mentions}`),
+          ),
+        );
+        out.push(ul);
+      }
+      const ol = el('ol');
+      ol.append(
+        ...d.reviews.map((rv) =>
+          el('li', `${rv.rating ?? '?'}★ ${rv.verified ? '(verified) ' : ''}${rv.title}: ${rv.text}`),
+        ),
+      );
+      out.push(ol);
+      break;
+    }
     case 'get_cart': {
       const ul = el('ul');
-      ul.append(
-        ...r.data.items.map((i) => el('li', `${i.title} × ${i.quantity ?? 1} — ${i.price?.display ?? ''}`)),
-      );
+      for (const i of r.data.items) {
+        const li = el('li', `${i.title} × ${i.quantity ?? 1} — ${i.price?.display ?? ''} `);
+        const asin = i.asin;
+        if (asin) li.append(button('Remove from cart', () => run({ name: 'remove_from_cart', asin })));
+        ul.append(li);
+      }
       out.push(ul);
       break;
     }
+    case 'remove_from_cart':
+      out.push(
+        el(
+          'p',
+          `${r.data.removed ? 'Removed' : 'Not removed'}: ${r.data.title}. Cart count: ${r.data.cartCount ?? 'unknown'}.`,
+        ),
+      );
+      break;
   }
   $('result').replaceChildren(...out);
 }

@@ -40,6 +40,25 @@ export interface VadListenerOptions extends ListenerEvents {
 const NORMAL = { positiveSpeechThreshold: 0.5, negativeSpeechThreshold: 0.35, minSpeechMs: 400 };
 const STRICT = { positiveSpeechThreshold: 0.8, negativeSpeechThreshold: 0.5, minSpeechMs: 600 };
 
+/**
+ * Fails fast, with a message a developer can act on, when the detector's files aren't served: a dev server that lost
+ * its `voiceAssets()` plugin answers with its HTML page (200 text/html) or 404, and the model loader then reports a
+ * vague "error while loading model file" (seen live).
+ */
+export async function checkVadAssets(assetPath: string): Promise<void> {
+  const url = `${assetPath}silero_vad_v5.onnx`;
+  const r = await fetch(url, { method: 'HEAD' }).catch(() => undefined);
+  const type = r?.headers.get('content-type') ?? '';
+  if (!r?.ok || type.includes('text/html')) {
+    const err = new Error(
+      `The voice detector files are not served at ${assetPath} (got ${r ? `${r.status} ${type}` : 'no answer'}). ` +
+        "Add voiceAssets() from '@saarathi/voice-client/vite' to the Vite config and restart the dev server.",
+    );
+    err.name = 'VadAssetsError';
+    throw err;
+  }
+}
+
 export function createVadListener(opts: VadListenerOptions): Listener {
   let vad: MicVAD | undefined;
   let loading: Promise<MicVAD> | undefined;
@@ -93,6 +112,7 @@ export function createVadListener(opts: VadListenerOptions): Listener {
     },
     async start() {
       try {
+        if (!vad) await checkVadAssets(opts.assetPath);
         await (await load()).start();
         listening = true;
       } catch (e) {

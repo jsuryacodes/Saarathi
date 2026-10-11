@@ -29,6 +29,10 @@ class Session:
     # Compact search items (rank, asin, spokenTitle, price, rating, ...) so "the second one" resolves.
     last_results: list[dict[str, Any]] = field(default_factory=list)
     last_product: dict[str, Any] | None = None
+    # The cart as last read out ({rank, asin, title}), so "remove the second item" resolves against it.
+    last_cart: list[dict[str, Any]] = field(default_factory=list)
+    # The product last added to the cart, so "remove it" right after works.
+    last_added: dict[str, Any] | None = None
     pending: PendingAction | None = None
     # For "repeat" and "explain simpler".
     last_reply: Any = None
