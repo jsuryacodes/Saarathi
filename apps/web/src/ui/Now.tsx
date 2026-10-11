@@ -1,14 +1,7 @@
-import { useEffect, useRef, type CSSProperties, type Dispatch } from 'react';
+import { useEffect, useRef, type CSSProperties } from 'react';
 import type { Settings } from '../settings';
-import {
-  SPEC,
-  trackFor,
-  workingWord,
-  type AppState,
-  type Event,
-  type Handoff,
-  type Phase,
-} from '../state/machine';
+import { SPEC, trackFor, workingWord, type AppState, type Handoff, type Phase } from '../state/machine';
+import type { Actions } from '../voice/controller';
 
 /** Phases where the caption is the last thing said, shown dimmed until a new line arrives. */
 const PREVIOUS: Phase[] = ['idle', 'listening', 'understanding'];
@@ -25,15 +18,7 @@ const HANDOFF_DO: Record<Handoff['kind'], string> = {
 };
 
 /** The centre of the page: the words being spoken, any question or problem, and the talk key. */
-export function Now({
-  state,
-  settings,
-  dispatch,
-}: {
-  state: AppState;
-  settings: Settings;
-  dispatch: Dispatch<Event>;
-}) {
+export function Now({ state, settings, act }: { state: AppState; settings: Settings; act: Actions }) {
   const { phase, caption: c, chunk } = state;
   const prev = c && c.who !== 'user' && PREVIOUS.includes(phase);
   // A long question can push Yes / No below the fold on a phone: bring them into view when it is asked.
@@ -94,20 +79,10 @@ export function Now({
             </div>
           </dl>
           <div className="yn" ref={yesNo}>
-            <button
-              className="key"
-              type="button"
-              aria-keyshortcuts="Y"
-              onClick={() => dispatch({ type: 'TEXT', text: 'yes' })}
-            >
+            <button className="key" type="button" aria-keyshortcuts="Y" onClick={() => act.say('yes')}>
               Yes, add it <kbd aria-hidden="true">Y</kbd>
             </button>
-            <button
-              className="key"
-              type="button"
-              aria-keyshortcuts="N"
-              onClick={() => dispatch({ type: 'TEXT', text: 'no' })}
-            >
+            <button className="key" type="button" aria-keyshortcuts="N" onClick={() => act.say('no')}>
               No <kbd aria-hidden="true">N</kbd>
             </button>
           </div>
@@ -120,12 +95,7 @@ export function Now({
           <h3 id="h-handoff">{HANDOFF_TITLE[state.handoff.kind]}</h3>
           <p>{HANDOFF_DO[state.handoff.kind]}</p>
           <p>Saarathi waits up to 3 minutes and carries on by itself when you are done.</p>
-          <button
-            className="btn"
-            type="button"
-            aria-keyshortcuts="Escape"
-            onClick={() => dispatch({ type: 'STOP' })}
-          >
+          <button className="btn" type="button" aria-keyshortcuts="Escape" onClick={act.stop}>
             Stop waiting <kbd aria-hidden="true">Esc</kbd>
           </button>
         </div>
@@ -140,7 +110,7 @@ export function Now({
               Reload page
             </button>
           ) : (
-            <button className="btn" type="button" onClick={() => dispatch({ type: 'STOP' })}>
+            <button className="btn" type="button" onClick={act.stop}>
               Try again
             </button>
           )}
@@ -152,7 +122,7 @@ export function Now({
           phase={phase}
           sub={phase === 'working' ? (state.progress?.message ?? '') : SPEC[phase].sub}
           word={phase === 'working' ? workingWord(state.progress?.stage) : SPEC[phase].key}
-          dispatch={dispatch}
+          act={act}
         />
         <div className="meter" aria-hidden="true">
           <span />
@@ -175,13 +145,17 @@ export function Now({
   );
 }
 
+/** A Space press shorter than this is a tap: it toggles listening on, and the next press sends. */
+const TAP_MS = 300;
+
 /**
- * Push to talk: hold Space, or click (or Enter) once to start and again to send. The key has focus on load, so a
- * screen-reader user's Space reaches it. W3 attaches the microphone to these events.
+ * Push to talk: hold Space and let go to send, or tap Space (or click, or Enter) once to start and again to send.
+ * The key has focus on load, so a screen-reader user's Space reaches it.
  */
-function TalkKey(props: { phase: Phase; word: string; sub: string; dispatch: Dispatch<Event> }) {
-  const { phase, dispatch } = props;
+function TalkKey(props: { phase: Phase; word: string; sub: string; act: Actions }) {
+  const { phase, act } = props;
   const spaceUp = useRef(false);
+  const downAt = useRef(0);
   const listening = phase === 'listening';
   return (
     <button
@@ -196,7 +170,10 @@ function TalkKey(props: { phase: Phase; word: string; sub: string; dispatch: Dis
       onKeyDown={(e) => {
         if (e.code !== 'Space') return;
         e.preventDefault();
-        if (!e.repeat && !listening) dispatch({ type: 'TALK_DOWN' });
+        if (e.repeat) return;
+        if (listening) return act.talkUp(); // second tap
+        downAt.current = e.timeStamp;
+        act.talkDown();
       }}
       onKeyUp={(e) => {
         if (e.code !== 'Space') return;
@@ -204,11 +181,12 @@ function TalkKey(props: { phase: Phase; word: string; sub: string; dispatch: Dis
         // The browser may still turn this keyup into a click: ignore that one, and only that one.
         spaceUp.current = true;
         setTimeout(() => (spaceUp.current = false));
-        if (listening) dispatch({ type: 'TALK_UP' });
+        if (listening && e.timeStamp - downAt.current >= TAP_MS) act.talkUp(); // let go after holding
       }}
       onClick={() => {
         if (spaceUp.current) return;
-        dispatch({ type: listening ? 'TALK_UP' : 'TALK_DOWN' });
+        if (listening) act.talkUp();
+        else act.talkDown();
       }}
     >
       <span className="talk-state">{props.word}</span>

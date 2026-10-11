@@ -302,13 +302,18 @@ h2,
   height: 100%;
   background: var(--accent);
   transform-origin: left;
-  transform: scaleX(var(--level, 0.45));
+  /* --level (0–1) is the microphone's input level, set about 30 times a second while recording. */
+  transform: scaleX(var(--level, 0));
+  transition: transform 80ms linear;
 }
 [data-state='listening'] .meter {
   visibility: visible;
 }
-[data-state='listening'] .meter span {
-  animation: fake-level 1.8s ease-in-out infinite;
+@media (prefers-reduced-motion: reduce) {
+  /* No movement: a steady bar says "listening" with the key's words. */
+  .meter span {
+    transform: scaleX(0.45);
+  }
 }
 
 .stages {
@@ -486,6 +491,25 @@ h2,
   text-transform: uppercase;
   letter-spacing: 0.08em;
   color: var(--ink-2);
+}
+
+.bullets {
+  display: grid;
+  gap: 0.75rem;
+  max-width: 46rem;
+  padding-left: 1.5rem;
+  list-style: revert;
+  font-size: var(--step-lead);
+}
+.links {
+  display: grid;
+  margin-top: 1.25rem;
+}
+.links a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  font-weight: 600;
 }
 
 /* ─── Conversation: a transcript, not chat bubbles ───────────────────────── */

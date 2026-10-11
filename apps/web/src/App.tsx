@@ -1,16 +1,25 @@
+import { getSaarathiClient } from '@saarathi/extension-client/react';
+import {
+  createBackendApi,
+  createEarcons,
+  createPlayer,
+  createPushToTalk,
+  createVoiceAgent,
+} from '@saarathi/voice-client';
 import {
   lazy,
   Suspense,
   useCallback,
   useEffect,
+  useMemo,
   useReducer,
   useRef,
   useState,
-  type Dispatch,
   type Ref,
 } from 'react';
-import { loadSettings, saveSettings, textScale, type Settings } from './settings';
+import { loadSettings, saveSettings, speechRate, textScale, type Settings } from './settings';
 import { SPEC, initialState, reduce, type AppState, type Event, type Lang } from './state/machine';
+import { connectVoice, type Actions, type Voice } from './voice/controller';
 import { Now } from './ui/Now';
 import { BehindTheScenes, Conversation, Results, Suggestions, TypedInput } from './ui/Sections';
 import { SettingsDialog } from './ui/SettingsDialog';
@@ -26,18 +35,62 @@ const EXTENSION_TEXT: Record<AppState['extension'], string> = {
   reload: 'reload needed',
 };
 
+/** The backend's base URL: a URL, never a secret (VITE_ variables ship to the browser). */
+const BACKEND = import.meta.env.VITE_BACKEND_URL ?? 'http://localhost:8000';
+
+/** The voice stack. Made on the Start click: browsers allow audio and the microphone only after a gesture. */
+function createVoice(dispatch: (e: Event) => void, onSettings: (p: Partial<Settings>) => void): Voice {
+  const earcons = createEarcons();
+  const extension = getSaarathiClient({ app: 'web', appVersion: '0.1.0' });
+  let voice: Voice | undefined;
+  const ptt = createPushToTalk({
+    onLevel: (l) => document.documentElement.style.setProperty('--level', l.toFixed(2)),
+    onLimit: () => voice?.talkUp(), // 18 s: send what we have
+  });
+  const agent = createVoiceAgent({
+    api: createBackendApi(BACKEND),
+    extension,
+    player: createPlayer(),
+    earcons,
+    // Push to talk: greet once in te → hi → en, then wait for Space (hands-free keeps the BACKEND.md loop).
+    greetingCycles: 1,
+    greetingGapMs: 0,
+    dormant: false,
+  });
+  return (voice = connectVoice({ agent, ptt, earcons, extension, dispatch, onSettings }));
+}
+
 export function App() {
   const [state, dispatch] = useReducer(reduce, initialState);
   const [settings, setSettings] = useState(loadSettings);
   const [panelOpen, setPanelOpen] = useState(false);
   const settingsButton = useRef<HTMLButtonElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
+  const voice = useRef<Voice | null>(null);
 
-  const changeSettings = useCallback((s: Settings) => {
-    setSettings(s);
-    saveSettings(s);
-  }, []);
   const openSettings = useCallback(() => dialog.current?.showModal(), []);
+  const patchSettings = useCallback((p: Partial<Settings>) => setSettings((s) => ({ ...s, ...p })), []);
+  useEffect(() => {
+    saveSettings(settings);
+    voice.current?.apply(settings);
+  }, [settings]);
+
+  const start = useCallback(() => {
+    voice.current ??= createVoice(dispatch, patchSettings);
+    voice.current.apply(settings);
+    void voice.current.start();
+  }, [settings, patchSettings]);
+
+  // Without a voice stack (the dev state switcher), the controls still move the screen through its states.
+  const act = useMemo<Actions>(
+    () => ({
+      talkDown: () => (voice.current ? voice.current.talkDown() : dispatch({ type: 'TALK_DOWN' })),
+      talkUp: () => (voice.current ? voice.current.talkUp() : dispatch({ type: 'TALK_UP' })),
+      stop: () => (voice.current ? voice.current.stop() : dispatch({ type: 'STOP' })),
+      say: (text) => (voice.current ? voice.current.say(text) : dispatch({ type: 'TEXT', text })),
+    }),
+    [],
+  );
 
   const theme = (import.meta.env.DEV && new URLSearchParams(location.search).get('theme')) || settings.theme;
   useEffect(() => {
@@ -47,14 +100,17 @@ export function App() {
     root.style.setProperty('--text-scale', String(textScale(settings)));
   }, [theme, settings]);
 
-  // Esc stops everything from anywhere (the full shortcut set arrives with W5).
+  // Esc stops everything from anywhere; any key skips the greeting (the full shortcut set arrives with W5).
+  const greeting = state.phase === 'greeting';
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !dialog.current?.open) dispatch({ type: 'STOP' });
+      if (dialog.current?.open || e.code === 'Space') return; // Space belongs to the talk key
+      if (e.key === 'Escape' || (greeting && !['Tab', 'Shift', 'Alt', 'Control', 'Meta'].includes(e.key)))
+        act.stop();
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, []);
+  }, [act, greeting]);
 
   const started = state.phase !== 'start';
   const announce = SPEC[state.phase].announce + (state.problem ? `: ${state.problem.title}` : '');
@@ -68,13 +124,13 @@ export function App() {
       <main id="main">
         {started ? (
           <>
-            <Now state={state} settings={settings} dispatch={dispatch} />
-            <Suggestions phrases={state.suggestions.slice(0, settings.ageing ? 2 : 3)} dispatch={dispatch} />
+            <Now state={state} settings={settings} act={act} />
+            <Suggestions phrases={state.suggestions.slice(0, settings.ageing ? 2 : 3)} act={act} />
             {state.results && <Results results={state.results} />}
             {state.turns.length > 0 && (
               <Conversation turns={state.turns} showEnglish={settings.showEnglish} />
             )}
-            <TypedInput dispatch={dispatch} />
+            <TypedInput act={act} />
             <BehindTheScenes
               pipeline={state.pipeline}
               open={panelOpen}
@@ -82,7 +138,7 @@ export function App() {
             />
           </>
         ) : (
-          <Start dispatch={dispatch} />
+          <Start onStart={start} />
         )}
         <p className="vh" role="status">
           {announce}
@@ -91,7 +147,7 @@ export function App() {
       <SettingsDialog
         ref={dialog}
         settings={settings}
-        onChange={changeSettings}
+        onChange={setSettings}
         onClose={() => settingsButton.current?.focus()}
       />
       {DevSwitcher && (
@@ -144,7 +200,7 @@ function StatusBar({
           <span className="k">Language</span> <span className="v">{language}</span>
         </li>
         <li>
-          <span className="k">Speed</span> <span className="v">{+settings.speed.toFixed(2)}×</span>
+          <span className="k">Speed</span> <span className="v">{+speechRate(settings).toFixed(2)}×</span>
         </li>
         <li>
           <span className="k">Talk</span>{' '}
@@ -155,7 +211,7 @@ function StatusBar({
   );
 }
 
-function Start({ dispatch }: { dispatch: Dispatch<Event> }) {
+function Start({ onStart }: { onStart: () => void }) {
   return (
     <section className="start" aria-labelledby="h-start">
       <h2 id="h-start" className="vh">
@@ -163,13 +219,7 @@ function Start({ dispatch }: { dispatch: Dispatch<Event> }) {
       </h2>
       <p className="lede">Shop on Amazon.in by talking, in Telugu, Hindi or English.</p>
       {/* A click is needed before the browser allows audio and the microphone. Focus starts here (brief §6). */}
-      <button
-        id="start"
-        className="key key-start"
-        type="button"
-        autoFocus
-        onClick={() => dispatch({ type: 'START' })}
-      >
+      <button id="start" className="key key-start" type="button" autoFocus onClick={onStart}>
         <span className="start-en">Start Saarathi</span>
         <span lang="te">సారథిని ప్రారంభించండి</span>
         <span lang="hi">सारथी शुरू करें</span>

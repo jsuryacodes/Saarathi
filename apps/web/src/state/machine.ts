@@ -44,7 +44,10 @@ export interface Table {
   summary_en?: string | null;
 }
 export type Results =
-  { kind: 'list'; heading: string; items: Item[] } | { kind: 'table'; heading: string; table: Table };
+  | { kind: 'list'; heading: string; items: Item[] }
+  | { kind: 'table'; heading: string; table: Table }
+  /** The backend's display when there are no structured items: product details, cart, reviews. */
+  | { kind: 'bullets'; heading: string; bullets: string[]; links: { href: string; label: string }[] };
 export interface Confirm {
   title: string;
   price?: string;
@@ -97,7 +100,7 @@ export type Event =
   | { type: 'TALK_DOWN' }
   | { type: 'TALK_UP' }
   | { type: 'TEXT'; text: string }
-  | { type: 'HEARD'; line: Line; locked: boolean }
+  | { type: 'HEARD'; line: Line }
   | { type: 'PROGRESS'; stage: Stage; message: string }
   | { type: 'SPEAK'; line: Line; index: number; total: number }
   | { type: 'REPLY_DONE'; turn?: Turn }
@@ -108,7 +111,9 @@ export type Event =
   | { type: 'OFFLINE'; problem: Problem }
   | { type: 'ONLINE' }
   | { type: 'STOP' }
-  | { type: 'RESULTS'; results: Results; suggestions?: string[] }
+  | { type: 'RESULTS'; results: Results }
+  | { type: 'SUGGEST'; phrases: string[] }
+  | { type: 'LANG'; lang: Lang; locked: boolean }
   | { type: 'EXTENSION'; status: AppState['extension'] }
   | { type: 'LOG'; turn: PipelineTurn }
   | { type: 'DEV_SET'; state: AppState };
@@ -138,9 +143,11 @@ const MOVES: Partial<Record<Event['type'], [from: Phase[], to: Phase]>> = {
   TALK_UP: [['listening'], 'understanding'],
   TEXT: [STARTED.filter((p) => p !== 'listening'), 'understanding'],
   HEARD: [['understanding'], 'understanding'],
-  PROGRESS: [['understanding', 'working'], 'working'],
+  // From speaking too: a "now speaking Hindi" prompt can play while the task starts.
+  PROGRESS: [['understanding', 'working', 'speaking'], 'working'],
   SPEAK: [['understanding', 'working', 'speaking', 'handoff'], 'speaking'],
-  REPLY_DONE: [['speaking'], 'idle'],
+  // A turn can also end without speech (an empty reply, or a request that was dropped).
+  REPLY_DONE: [['understanding', 'working', 'speaking'], 'idle'],
   ASK_CONFIRM: [['understanding', 'speaking'], 'confirming'],
   HANDOFF: [['working'], 'handoff'],
   HANDOFF_CLEARED: [['handoff'], 'working'],
@@ -184,21 +191,20 @@ export function reduce(state: AppState, event: Event): AppState {
   return next;
 }
 
+/** Telugu or Hindi words carry their language in their script, so a screen reader picks the right voice. */
+export const scriptLang = (text: string): Lang | undefined =>
+  /[\u0C00-\u0C7F]/.test(text) ? 'te' : /[\u0900-\u097F]/.test(text) ? 'hi' : undefined;
+
 function update(state: AppState, e: Event): Partial<AppState> {
   switch (e.type) {
     case 'TEXT': {
-      const line: Line = { text: e.text, lang: state.lang };
+      const line: Line = { text: e.text, lang: scriptLang(e.text) ?? state.lang };
       return { caption: { ...line, who: 'user' }, turns: [...state.turns, { ...line, who: 'user' }] };
     }
     case 'GREET':
       return { caption: { ...e.line, who: 'saarathi' } };
     case 'HEARD':
-      return {
-        caption: { ...e.line, who: 'user' },
-        turns: [...state.turns, { ...e.line, who: 'user' }],
-        lang: e.line.lang,
-        langLocked: e.locked,
-      };
+      return { caption: { ...e.line, who: 'user' }, turns: [...state.turns, { ...e.line, who: 'user' }] };
     case 'PROGRESS':
       return { progress: { stage: e.stage, message: e.message } };
     case 'SPEAK':
@@ -213,7 +219,11 @@ function update(state: AppState, e: Event): Partial<AppState> {
     case 'OFFLINE':
       return { problem: e.problem };
     case 'RESULTS':
-      return { results: e.results, ...(e.suggestions && { suggestions: e.suggestions }) };
+      return { results: e.results };
+    case 'SUGGEST':
+      return { suggestions: e.phrases };
+    case 'LANG':
+      return { lang: e.lang, langLocked: e.locked };
     case 'EXTENSION':
       return { extension: e.status };
     case 'LOG':
