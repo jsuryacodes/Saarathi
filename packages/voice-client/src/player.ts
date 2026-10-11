@@ -42,22 +42,22 @@ export function createPlayer(): Player {
         audio.onended = audio.onerror = null;
         signal?.removeEventListener('abort', stop);
       };
-      settle = () => (cleanup(), resolve());
-      audio.onended = finish;
-      audio.onerror = () => {
-        settle = undefined;
-        cleanup();
-        reject(new Error(`Could not play ${url}`));
-      };
-      signal?.addEventListener('abort', stop, { once: true });
-      audio.src = url;
-      audio.playbackRate = rate;
-      audio.play().catch((e: Error) => {
-        if (!settle) return; // stopped before it started
+      const mine = () => (cleanup(), resolve());
+      settle = mine;
+      // A failed clip reports twice (the error event and the rejected play()). Only fail while this clip is still
+      // the current one: a late report must not cancel whatever plays next (the browser-speech fallback).
+      const fail = (e: Error) => {
+        if (settle !== mine) return;
         settle = undefined;
         cleanup();
         reject(e);
-      });
+      };
+      audio.onended = finish;
+      audio.onerror = () => fail(new Error(`Could not play ${url}`));
+      signal?.addEventListener('abort', stop, { once: true });
+      audio.src = url;
+      audio.playbackRate = rate;
+      audio.play().catch(fail);
     });
   }
 
