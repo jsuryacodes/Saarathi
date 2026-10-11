@@ -6,3 +6,5 @@ baked_audio/
 # Secrets live in .env (also covered by the root .gitignore). The example has placeholders only.
 .env
 !.env.example
+.vercel
+.env*

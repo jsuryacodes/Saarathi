@@ -60,6 +60,10 @@ class Settings(BaseSettings):
     llm_search_reply: bool = False
 
     # Web
+    # Public deployment (Vercel): only the website's endpoints, only from CORS_ORIGINS, rate-limited per IP (main.py).
+    public_mode: bool = False
+    rate_per_minute: int = 60
+    rate_per_day: int = 1500
     cors_origins: str = "http://localhost:5173,http://localhost:5174,http://localhost:5176"
     # Intent names the extension implements (its hello_ack `capabilities`). The web app can send its own list.
     extension_capabilities: str = "search_product,get_product_details,add_to_cart,get_cart"

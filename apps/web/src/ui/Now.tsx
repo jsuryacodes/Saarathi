@@ -1,6 +1,7 @@
 import { useEffect, useRef, type CSSProperties } from 'react';
 import type { Settings } from '../settings';
 import {
+  inLang,
   specFor,
   trackFor,
   workingWord,
@@ -45,6 +46,10 @@ export function Now({ state, settings, act }: { state: AppState; settings: Setti
           : 'Saarathi';
   const working = phase === 'working' && state.progress;
   const spec = specFor(phase, state.handsfree);
+  // The key speaks the user's language: the one chosen in settings, or the session's.
+  const lang = settings.language === 'auto' ? state.lang : settings.language;
+  const word = inLang(phase === 'working' ? workingWord(state.progress?.command) : spec.key, lang);
+  const sub = working ? { text: working.message, lang: working.lang } : inLang(spec.sub, lang);
   return (
     <section className="now" aria-labelledby="h-now">
       <h2 id="h-now" className="vh">
@@ -131,9 +136,10 @@ export function Now({ state, settings, act }: { state: AppState; settings: Setti
         <TalkKey
           phase={phase}
           // While working: the line Saarathi speaks for the extension's progress, in the user's language.
-          sub={working ? working.message : spec.sub}
-          subLang={working ? working.lang : 'en'}
-          word={phase === 'working' ? workingWord(state.progress?.command) : spec.key}
+          sub={sub.text}
+          subLang={sub.lang}
+          word={word.text}
+          wordLang={word.lang}
           handsfree={state.handsfree}
           act={act}
         />
@@ -171,6 +177,7 @@ function TalkKey(props: {
   word: string;
   sub: string;
   subLang: Lang;
+  wordLang: Lang;
   handsfree: boolean;
   act: Actions;
 }) {
@@ -211,7 +218,9 @@ function TalkKey(props: {
         else act.talkDown();
       }}
     >
-      <span className="talk-state">{props.word}</span>
+      <span className="talk-state" lang={props.wordLang}>
+        {props.word}
+      </span>
       {props.sub && (
         <span className="talk-sub" id="talk-sub" lang={props.subLang}>
           {props.sub}
