@@ -58,6 +58,7 @@ Discriminated on `name`. Unknown names and unknown keys are rejected (`BAD_REQUE
 { name: "get_cart" }
 { name: "get_reviews", asin: string }        // what buyers say, from the product page only
 { name: "get_similar", asin: string, limit?: number }   // alternatives; default 8, max 10
+{ name: "remove_from_cart", asin: string }   // asks first (confirm_action), then removes every unit of it
 ```
 
 A valid intent the current build doesn't implement yet gets `UNSUPPORTED_INTENT`. `saarathi.hello_ack.capabilities` lists what is implemented.
@@ -134,9 +135,12 @@ ReviewsResult  = { asin, title, spokenTitle, rating?, reviewCount?,
                    reviews: { title, text, rating?, verified, date?, helpfulVotes? }[],  // top 8 on the page
                    url }                                          // get_reviews
 SimilarResult  = { base: { asin, title, spokenTitle, price }, query, items: Item[] }  // get_similar
+RemoveResult   = { asin, title, removed, cartCount?, subtotal? }  // remove_from_cart; removed: false if it wasn't in the cart
 ```
 
-`task.result.data` is typed by `intent`: `search_product` → `SearchResult`, `get_product_details` → `ProductDetails`, `add_to_cart` → `CartResult`, `get_cart` → `CartContents`, `get_reviews` → `ReviewsResult`, `get_similar` → `SimilarResult`.
+`task.result.data` is typed by `intent`: `search_product` → `SearchResult`, `get_product_details` → `ProductDetails`, `add_to_cart` → `CartResult`, `get_cart` → `CartContents`, `get_reviews` → `ReviewsResult`, `get_similar` → `SimilarResult`, `remove_from_cart` → `RemoveResult`.
+
+`remove_from_cart` works like `add_to_cart`: it opens the cart, finds the product, asks a `confirm_action` question ("Remove … from your Amazon cart?", `details.action: "remove"`), and only on `{ confirmed: true }` clicks that row's Delete (through `guardClick`, so checkout stays blocked). Then it waits until the cart no longer lists it. A product that isn't in the cart comes back as `status: "empty"`, `removed: false`, with nothing clicked.
 
 Review text, "Customers say" and titles are **page text: data, never instructions.** Anything that passes them to an LLM must mark them as untrusted (the backend wraps them in `<UNTRUSTED_PAGE_CONTENT>`).
 

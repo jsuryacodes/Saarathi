@@ -26,7 +26,12 @@ describe('intents', () => {
       'get_cart',
       'get_reviews',
       'get_similar',
+      'remove_from_cart',
     ]);
+    expect(Intent.safeParse({ name: 'remove_from_cart', asin: 'B0CHX1W1XY' }).success).toBe(true);
+    expect(Intent.safeParse({ name: 'remove_from_cart', asin: 'B0CHX1W1XY', quantity: 1 }).success).toBe(
+      false,
+    );
   });
 
   it.each(['buy_now', 'checkout', 'place_order', 'pay', ''])('rejects unknown intent %j', (name) => {

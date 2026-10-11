@@ -121,6 +121,12 @@ export const AddToCartIntent = z.strictObject({
 
 export const GetCartIntent = z.strictObject({ name: z.literal('get_cart') });
 
+/** Removes one product (every unit of it) from the cart, after asking the user. Never touches checkout. */
+export const RemoveFromCartIntent = z.strictObject({
+  name: z.literal('remove_from_cart'),
+  asin: Asin,
+});
+
 /** What buyers say, from the product page only (no review pages: those need sign-in). */
 export const GetReviewsIntent = z.strictObject({
   name: z.literal('get_reviews'),
@@ -148,6 +154,7 @@ export const Intent = z.discriminatedUnion('name', [
   GetCartIntent,
   GetReviewsIntent,
   GetSimilarIntent,
+  RemoveFromCartIntent,
 ]);
 export type Intent = z.infer<typeof Intent>;
 export type IntentInput = z.input<typeof Intent>;
@@ -158,6 +165,7 @@ export type AddToCartIntent = z.infer<typeof AddToCartIntent>;
 export type GetCartIntent = z.infer<typeof GetCartIntent>;
 export type GetReviewsIntent = z.infer<typeof GetReviewsIntent>;
 export type GetSimilarIntent = z.infer<typeof GetSimilarIntent>;
+export type RemoveFromCartIntent = z.infer<typeof RemoveFromCartIntent>;
 
 export const INTENT_NAMES = Intent.options.map((o) => o.shape.name.value) as IntentName[];
 
@@ -232,6 +240,16 @@ export const CartResult = z.object({
   subtotal: z.string().optional(),
 });
 export type CartResult = z.infer<typeof CartResult>;
+
+export const RemoveResult = z.object({
+  asin: Asin,
+  title: z.string(),
+  /** False when the product wasn't in the cart (nothing was clicked). */
+  removed: z.boolean(),
+  cartCount: z.number().int().nonnegative().optional(),
+  subtotal: z.string().optional(),
+});
+export type RemoveResult = z.infer<typeof RemoveResult>;
 
 export const CartContents = z.object({
   cartCount: z.number().int().nonnegative().optional(),
@@ -309,6 +327,7 @@ export const TaskResultPayload = z.discriminatedUnion('intent', [
   resultOf('get_cart', CartContents),
   resultOf('get_reviews', ReviewsResult),
   resultOf('get_similar', SimilarResult),
+  resultOf('remove_from_cart', RemoveResult),
 ]);
 export type TaskResultPayload = z.infer<typeof TaskResultPayload>;
 
