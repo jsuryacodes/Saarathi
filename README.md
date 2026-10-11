@@ -63,7 +63,7 @@ Website integration: [`docs/INTEGRATION.md`](docs/INTEGRATION.md).
 
 ### Live
 
-- Website: **https://saarathi-web.vercel.app**. Use desktop Chrome with the Saarathi extension loaded from this repo (`pnpm build`, then Load unpacked), which accepts this origin.
+- Website: **https://saarathi-voice.vercel.app**. Use desktop Chrome with the Saarathi extension loaded from this repo (`pnpm build`, then Load unpacked), which accepts this origin.
 - Backend: **https://saarathi-backend.vercel.app**. FastAPI on Vercel; keys live in the project's env vars only.
 - **Redeploy the backend:** run `cd backend && vercel deploy --prod` (`index.py` + `vercel.json`, 300 s limit).
 - **Redeploy the website:** `VITE_BACKEND_URL=https://saarathi-backend.vercel.app pnpm --filter @saarathi/web build`, then `vercel deploy --prod` from a copy of `apps/web/dist` linked to the `saarathi-web` project.

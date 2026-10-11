@@ -8,7 +8,7 @@ export const WEB_APP_MATCHES = [
   'http://localhost/*',
   'http://127.0.0.1/*',
   // The live website (Vercel, README "Live").
-  'https://saarathi-web.vercel.app/*',
+  'https://saarathi-voice.vercel.app/*',
 ];
 
 const patterns = WEB_APP_MATCHES.map((p) => new MatchPattern(p));
