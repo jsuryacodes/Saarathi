@@ -8,13 +8,17 @@
  *  - A new utterance always wins: it aborts the turn in flight (fetches, extension task, audio).
  *  - Talking over Saarathi stops it at once (barge-in).
  *  - The extension's add-to-cart question is answered "yes" only for the exact ASIN the backend released after the
- *    user's spoken yes. Anything else is declined: the backend's confirmation gate is the only way into the cart.
- *  - Every failure ends in something spoken, never silence.
+ *    user's spoken yes. Any other question from Amazon goes to the user, and only their clear yes adds an item.
+ *  - Every failure ends in something spoken, never silence. While Amazon works, its progress is spoken in the
+ *    user's language (pre-recorded lines), newest first.
  */
 import type {
   IntentInput,
+  NeedsUserPayload,
+  ProgressPayload,
   SaarathiClient,
   SaarathiTask,
+  Stage,
   TaskResultPayload,
 } from '@saarathi/extension-client';
 import {
@@ -67,6 +71,15 @@ export interface AgentEvents {
   greeting: boolean;
   /** A turn failed: `offline` = the backend can't be reached; `backend` = it answered with an error. */
   error: { kind: 'offline' | 'backend'; message: string };
+  /** The extension's progress, with the line spoken for it (`text` in `lang`) and the command it belongs to. */
+  progress: ProgressPayload & { command: string; text: string; lang: Lang };
+  /**
+   * Amazon is waiting on the user: a sign-in, a security check, a one-time code, or a cart question for an item the
+   * user didn't just say yes to (answer it with a spoken or typed yes / no). null once it is over.
+   */
+  question: NeedsUserPayload | null;
+  /** What the extension's commands came back with this turn (a list: compare runs several), or how they failed. */
+  extension: { results: TaskResultPayload[] } | { error: { code: string; reason: string } };
 }
 
 export interface VoiceAgentOptions {
@@ -92,6 +105,13 @@ export interface VoiceAgent {
   start(): Promise<void>;
   /** Esc: stop talking, cancel the running task and the turn. Keeps listening. */
   stop(): void;
+  /**
+   * The user is about to talk (push to talk pressed): silence at once. Like stop(), except that a task waiting on
+   * the user's answer keeps waiting: what they say next answers it.
+   */
+  hush(): void;
+  /** Speaks an English line in the session language, when nothing else is going on (connection guidance). */
+  say(textEn: string): Promise<void>;
   setListening(on: boolean): Promise<void>;
   /** Typed request (hearing mode, or no microphone). */
   sendText(text: string): Promise<void>;
@@ -122,6 +142,31 @@ const OFFLINE_LINE: Record<Lang, string> = {
   te: 'ప్రస్తుతం సారథి సర్వర్‌ను చేరుకోలేకపోతున్నాను. దయచేసి కాసేపు ఆగి మళ్ళీ ప్రయత్నించండి.',
 };
 
+/** Codes that are an answer, not a problem: no error earcon. */
+const CALM_CODES = ['CANCELLED', 'USER_DECLINED'];
+
+const PROGRESS_PROMPT: Partial<Record<Stage, FixedPromptKey>> = {
+  opening_site: 'progress_opening_site',
+  searching: 'progress_searching',
+  reading_results: 'progress_reading_results',
+  reading_more_pages: 'progress_reading_more',
+  ranking: 'progress_ranking',
+  opening_product: 'progress_opening_product',
+  reading_details: 'progress_reading_details',
+  adding_to_cart: 'progress_adding',
+  verifying: 'progress_verifying',
+};
+
+/** The pre-recorded line for one of the extension's progress messages (its own are English only). */
+export function progressPrompt(command: string, p: Pick<ProgressPayload, 'stage' | 'message'>) {
+  // The extension's heartbeat during slow stages, and its first line after a sign-in or security check.
+  if (p.message === 'Still working on it.') return 'progress_still_working';
+  if (p.message.startsWith('Thanks.')) return 'progress_resumed';
+  if (command === 'get_cart' && p.stage === 'opening_site') return 'progress_opening_cart';
+  if (command === 'get_cart' && p.stage === 'reading_results') return 'progress_reading_cart';
+  return PROGRESS_PROMPT[p.stage];
+}
+
 const sleep = (ms: number, signal: AbortSignal) =>
   new Promise<void>((resolve) => {
     const t = setTimeout(done, ms);
@@ -134,6 +179,8 @@ const sleep = (ms: number, signal: AbortSignal) =>
   });
 
 const isAbort = (e: unknown) => (e as Error)?.name === 'AbortError';
+
+type TurnInput = { audio?: Blob; text?: string };
 
 export function createVoiceAgent(opts: VoiceAgentOptions): VoiceAgent {
   const { api, extension, player, earcons } = opts;
@@ -157,12 +204,25 @@ export function createVoiceAgent(opts: VoiceAgentOptions): VoiceAgent {
   let language: Lang | undefined;
   /** Chunks spoken so far: a turn that spoke something ends with the `done` earcon. */
   let spoken = 0;
+  /** A question from Amazon that waits for the user (see the `question` event). */
+  let asking: { task: SaarathiTask; q: NeedsUserPayload } | undefined;
 
   function setState(s: AgentState) {
     if (s === state) return;
     state = s;
     mic?.setStrict(s === 'speaking');
     emit('state', s);
+  }
+
+  /** Lines spoken while Amazon works (progress, its questions) are part of the work: the state stays `working`. */
+  function speaking() {
+    if (state !== 'working') setState('speaking');
+  }
+
+  function endQuestion(t?: SaarathiTask) {
+    if (!asking || (t && asking.task !== t)) return;
+    asking = undefined;
+    emit('question', null);
   }
 
   function setLang(l: Lang, isLocked: boolean) {
@@ -186,7 +246,7 @@ export function createVoiceAgent(opts: VoiceAgentOptions): VoiceAgent {
   async function playPrompt(key: FixedPromptKey, l: Lang, signal: AbortSignal) {
     const text = prompts?.[key]?.[l];
     if (text) emit('caption', { who: 'saarathi', text, lang: l });
-    setState('speaking');
+    speaking();
     try {
       await player.playUrl(api.promptAudioUrl(key, l), signal);
     } catch {
@@ -224,7 +284,7 @@ export function createVoiceAgent(opts: VoiceAgentOptions): VoiceAgent {
     const d = r.display;
     if (d.heading || d.bullets.length || d.table || d.links.length) emit('display', d);
     if (!r.chunks.length) return;
-    setState('speaking');
+    speaking();
     // The sandbox makes speech one request at a time and slower than it plays, so keep it busy: ask for the next
     // two chunks while this one plays.
     const audio: Promise<string | null>[] = [];
@@ -270,20 +330,45 @@ export function createVoiceAgent(opts: VoiceAgentOptions): VoiceAgent {
 
   // ─── Extension ────────────────────────────────────────────────────────────
 
-  function runCommand(cmd: Command, releasedAsin: string | undefined, n: number, signal: AbortSignal) {
+  /** Speaks one progress line in the session language. A newer one cuts it off (the player plays one thing). */
+  async function narrate(command: string, p: ProgressPayload, signal: AbortSignal) {
+    const key = progressPrompt(command, p);
+    const text = key && prompts?.[key]?.[lang];
+    try {
+      if (!key || !text) throw new Error('no pre-recorded line');
+      await player.playUrl(api.promptAudioUrl(key, lang), signal);
+    } catch {
+      if (!signal.aborted) await player.speak(text || p.message, text ? lang : 'en', signal);
+    }
+  }
+
+  function runCommand(
+    cmd: Command,
+    releasedAsin: string | undefined,
+    n: number,
+    signal: AbortSignal,
+    onProgress: (p: ProgressPayload) => void,
+  ) {
     const t = extension.startTask({ name: cmd.name, ...cmd.params } as IntentInput);
     task = t;
     const onAbort = () => t.cancel();
     signal.addEventListener('abort', onAbort, { once: true });
-    t.on('progress', (p) => emit('status', p.message));
+    t.on('progress', (p) => {
+      endQuestion(t); // it carries on, so whatever it asked is settled
+      emit('status', p.message);
+      onProgress(p);
+    });
     t.on('needs_user', (q) => {
-      if (q.kind === 'confirm_action') {
-        // Only the item the user just said yes to (the backend released exactly this ASIN). Never anything else.
-        const ok = releasedAsin !== undefined && q.details?.asin === releasedAsin;
-        t.respond(q.requestId, { confirmed: ok });
+      const asin = typeof q.details?.asin === 'string' ? q.details.asin.toUpperCase() : undefined;
+      if (q.kind === 'confirm_action' && releasedAsin && asin === releasedAsin.toUpperCase()) {
+        // The item the user just said yes to: the backend released exactly this ASIN.
+        t.respond(q.requestId, { confirmed: true });
         return;
       }
-      // Sign-in, CAPTCHA or OTP: the extension has focused the Amazon tab and resumes by itself once it's done.
+      // Sign-in, CAPTCHA or OTP (the extension has focused the Amazon tab and resumes by itself once it's done), or
+      // a cart question the backend's gate didn't cover: the user answers that one (answerQuestion).
+      asking = { task: t, q };
+      emit('question', q);
       emit('status', q.prompt);
       earcons?.play('confirm');
       if (q.kind === 'login_required') void playPrompt('signin_needed', lang, signal);
@@ -291,13 +376,32 @@ export function createVoiceAgent(opts: VoiceAgentOptions): VoiceAgent {
     });
     return t.done.finally(() => {
       signal.removeEventListener('abort', onAbort);
+      endQuestion(t);
       if (task === t) task = undefined;
     });
   }
 
+  /** The user's answer to Amazon's cart question: only a clear yes adds the item. */
+  async function answerQuestion(a: { task: SaarathiTask; q: NeedsUserPayload }, input: TurnInput) {
+    endQuestion(); // closed now: the thinking tick runs while the answer is worked out
+    player.stop();
+    if (input.audio) earcons?.play('mic closed');
+    if (input.text) emit('caption', { who: 'user', text: input.text, lang });
+    let yes = false;
+    try {
+      const u = await understandWithRetry(input, turn?.signal ?? new AbortController().signal);
+      emit('understood', u);
+      yes = u.understanding?.intent === 'confirm';
+    } catch {
+      // Not understood is not a yes.
+    }
+    // ponytail: anything but a yes declines, a new request too (the user asks it again after "I did not add it").
+    a.task.respond(a.q.requestId, { confirmed: yes });
+  }
+
   // ─── One turn ─────────────────────────────────────────────────────────────
 
-  async function understandWithRetry(input: { audio?: Blob; text?: string }, signal: AbortSignal) {
+  async function understandWithRetry(input: TurnInput, signal: AbortSignal) {
     const req = {
       ...input,
       capabilities: extension.info?.capabilities,
@@ -314,8 +418,9 @@ export function createVoiceAgent(opts: VoiceAgentOptions): VoiceAgent {
     }
   }
 
-  async function runTurn(input: { audio?: Blob; text?: string }) {
+  async function runTurn(input: TurnInput) {
     cancelGreeting();
+    if (asking?.q.kind === 'confirm_action') return answerQuestion(asking, input);
     turn?.abort();
     player.stop();
     const ctl = new AbortController();
@@ -381,24 +486,39 @@ export function createVoiceAgent(opts: VoiceAgentOptions): VoiceAgent {
         : undefined;
     const body: RespondRequest = { session_id: u.session_id, intent, mode, gender: voice };
 
+    // Progress is spoken once the work is under way; until then (a "now speaking Hindi" prompt) the newest waits.
+    let held: (() => void) | undefined;
+    const progress = (command: string) => (p: ProgressPayload) => {
+      const key = progressPrompt(command, p);
+      const text = (key && prompts?.[key]?.[lang]) || p.message;
+      emit('progress', { ...p, command, text, lang: text === p.message ? 'en' : lang });
+      held = () => void narrate(command, p, signal);
+      if (state === 'working') held();
+    };
+
     // Start on Amazon straight away; a "now speaking Hindi" prompt plays meanwhile instead of holding it up.
     const started = performance.now();
     const work = (async () => {
       const results: TaskResultPayload[] = [];
-      for (const cmd of u.commands) results.push(await runCommand(cmd, released, n, signal));
+      for (const cmd of u.commands)
+        results.push(await runCommand(cmd, released, n, signal, progress(cmd.name)));
       return results;
     })();
     work.catch(() => {});
     if (u.play_first) await playPrompt(u.play_first, u.lang, signal);
     if (signal.aborted) return;
     setState('working');
+    held?.();
     try {
       const results = await work;
       body.extension_result = intent === 'compare' ? results : results[0];
+      emit('extension', { results });
     } catch (e) {
       if (signal.aborted) return;
       const err = e as { code?: string; message?: string };
       body.extension_error = { code: err.code ?? 'INTERNAL', reason: err.message ?? '' };
+      emit('extension', { error: body.extension_error });
+      if (!CALM_CODES.includes(body.extension_error.code)) earcons?.play('error');
     }
     if (signal.aborted) return;
     emit('log', {
@@ -458,7 +578,8 @@ export function createVoiceAgent(opts: VoiceAgentOptions): VoiceAgent {
   function thinkingTicks() {
     let every: ReturnType<typeof setInterval> | undefined;
     const tick = () => {
-      if ((state === 'thinking' || state === 'working') && !player.playing) earcons?.play('thinking');
+      if ((state === 'thinking' || state === 'working') && !player.playing && !asking)
+        earcons?.play('thinking');
     };
     const first = setTimeout(() => {
       tick();
@@ -563,6 +684,26 @@ export function createVoiceAgent(opts: VoiceAgentOptions): VoiceAgent {
       task?.cancel();
       player.stop();
       if (state !== 'off') setState('listening');
+    },
+
+    hush() {
+      cancelGreeting();
+      if (asking) player.stop();
+      else agent.stop();
+    },
+
+    async say(textEn) {
+      if (state !== 'listening' || turn || greeting) return; // busy: what is going on speaks for itself
+      const ctl = new AbortController();
+      turn = ctl;
+      try {
+        await sayEnglish(textEn, ++turnSeq, ctl.signal);
+      } finally {
+        if (turn === ctl) {
+          turn = undefined;
+          setState(agent.state === 'off' ? 'off' : 'listening'); // destroy() may have run meanwhile
+        }
+      }
     },
 
     async setListening(on) {
