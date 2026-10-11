@@ -12,7 +12,9 @@ export type FixedPromptKey =
   | 'confirm_cart'
   | 'connection_slow'
   | 'dormant'
-  | 'signin_needed';
+  | 'signin_needed'
+  | 'goodbye'
+  | 'press_space';
 export type BackendIntent =
   | 'search'
   | 'product_details'
@@ -20,6 +22,7 @@ export type BackendIntent =
   | 'similar'
   | 'compare'
   | 'add_to_cart'
+  | 'remove_from_cart'
   | 'confirm'
   | 'deny'
   | 'get_cart'
@@ -29,7 +32,8 @@ export type BackendIntent =
   | 'set_speed'
   | 'explain_simpler'
   | 'change_language'
-  | 'clarify';
+  | 'clarify'
+  | 'goodbye';
 
 export interface LogEntry {
   stage: string;
@@ -93,7 +97,8 @@ export interface UnderstandResponse {
   understanding: Understanding | null;
   commands: Command[];
   reply: Reply | null;
-  local_action: 'set_speed' | 'stop' | null;
+  /** end: play the reply, then end the session (the user said goodbye). */
+  local_action: 'set_speed' | 'stop' | 'end' | null;
   speed: number | null;
   play_first: FixedPromptKey | null;
   log: LogEntry[];

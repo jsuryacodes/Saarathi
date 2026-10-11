@@ -213,12 +213,13 @@
       <p>Shop on Amazon.in by talking. Speak in Telugu, Hindi or English.</p>
 
       <button id="start" type="button">Start Saarathi</button>
-      <p id="state" role="status" data-state="off">Not started. Press the button, then just talk.</p>
+      <p id="state" role="status" data-state="off">
+        Not started. Press Start or Space, then hold Space while you speak.
+      </p>
       <p id="detail" aria-live="polite"></p>
 
       <div class="row">
-        <button id="talk" type="button" disabled aria-pressed="false">Push to talk</button>
-        <button id="mic" type="button" disabled>Pause listening</button>
+        <button id="talk" type="button" disabled aria-pressed="false">Talk (Space)</button>
         <button id="stop" type="button" disabled>Stop talking</button>
         <button id="repeat" type="button" disabled>Repeat</button>
       </div>
@@ -250,6 +251,10 @@
         <label><input id="simpler" type="checkbox" />Use very simple words</label>
         <label><input id="ageing" type="checkbox" />Fewer options and shorter sentences</label>
         <label
+          ><input id="hands-free" type="checkbox" />Hands-free listening: talk without pressing Space (it
+          reacts to any speech nearby, so leave it off in a noisy room)</label
+        >
+        <label
           ><input id="earcons" type="checkbox" checked />Play short sounds when I am heard and while
           working</label
         >
@@ -258,8 +263,10 @@
           default, so you don't hear everything twice)</label
         >
         <p>
-          Keyboard: <kbd>Ctrl</kbd> + <kbd>Space</kbd> push to talk (press, speak, press again to send).
-          <kbd>Esc</kbd> stops Saarathi talking.
+          Keyboard: hold <kbd>Space</kbd> while you speak and let go to send (or tap <kbd>Space</kbd>, speak,
+          and tap it again). The microphone is off the rest of the time. In the text box, use
+          <kbd>Ctrl</kbd> + <kbd>Space</kbd>. <kbd>Esc</kbd> stops Saarathi talking. Say "thank you" or "bye"
+          in any language to end.
         </p>
       </section>
 

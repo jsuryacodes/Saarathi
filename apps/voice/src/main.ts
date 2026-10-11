@@ -29,8 +29,16 @@ interface Settings {
   ageing: boolean;
   earcons: boolean;
   srRead: boolean;
+  handsFree: boolean;
 }
-const DEFAULTS: Settings = { rate: 1, simpler: false, ageing: false, earcons: true, srRead: false };
+const DEFAULTS: Settings = {
+  rate: 1,
+  simpler: false,
+  ageing: false,
+  earcons: true,
+  srRead: false,
+  handsFree: false,
+};
 const settings: Settings = (() => {
   try {
     return {
@@ -62,28 +70,31 @@ const agent = createVoiceAgent({
   listener: (events) => createVadListener({ ...events, assetPath: '/vad/' }),
   recorder: createRecorder,
   mode: { simpler: settings.simpler, ageing: settings.ageing },
+  handsFree: settings.handsFree,
 });
 agent.rate = settings.rate;
 
 const STATE_TEXT: Record<AgentState, string> = {
-  off: 'Not started.',
-  listening: 'Listening. Go ahead and talk.',
+  off: 'Not started. Press Start or Space, then hold Space while you speak.',
+  listening: 'Ready. Hold Space while you speak.',
   thinking: 'Thinking…',
   working: 'Working on Amazon…',
-  speaking: 'Speaking. Talk any time to interrupt.',
+  speaking: 'Speaking. Press Space to interrupt.',
 };
-/** undefined until Chrome's microphone prompt is answered. */
-let micOn: boolean | undefined;
+let micOn = false;
+let recording = false;
+let ended = false;
 
 function renderState(s: AgentState) {
   const box = $('state');
-  box.dataset.state = s;
-  box.textContent =
-    s !== 'listening' || micOn
-      ? STATE_TEXT[s]
-      : micOn === undefined
-        ? 'Waiting for the microphone. Allow it when Chrome asks, or type below.'
-        : 'Microphone is off. Type below, or press Resume listening.';
+  box.dataset.state = recording ? 'listening' : s;
+  box.textContent = recording
+    ? 'Listening to you…'
+    : s === 'off' && ended
+      ? 'Session ended. Press Start or Space to talk again.'
+      : s === 'listening' && micOn
+        ? 'Listening hands-free. Go ahead and talk.'
+        : STATE_TEXT[s];
 }
 agent.on('state', (s) => {
   renderState(s);
@@ -99,7 +110,6 @@ agent.on('status', (text) => setDetail(text, /cannot|not found|problem|wrong/i.t
 
 agent.on('listening', (on) => {
   micOn = on;
-  $('mic').textContent = on ? 'Pause listening' : 'Resume listening';
   renderState(agent.state);
 });
 
@@ -186,20 +196,33 @@ agent.on('log', ({ turn, entries }) => {
 
 // ─── Controls ─────────────────────────────────────────────────────────────────
 
-const controls = ['talk', 'mic', 'stop', 'repeat'].map((id) => $<HTMLButtonElement>(id));
-$('start').onclick = async () => {
-  const start = $<HTMLButtonElement>('start');
-  start.disabled = true;
-  start.textContent = 'Saarathi is on';
-  controls.forEach((b) => (b.disabled = false));
+const controls = ['talk', 'stop', 'repeat'].map((id) => $<HTMLButtonElement>(id));
+async function start() {
+  if (agent.state !== 'off') return;
+  ended = false;
+  const b = $<HTMLButtonElement>('start');
+  b.disabled = true;
+  b.textContent = 'Saarathi is on';
+  controls.forEach((c) => (c.disabled = false));
   await agent.start();
-};
-$('mic').onclick = () => void agent.setListening(!micOn);
-$('talk').onclick = () => void agent.pushToTalk();
+}
+$('start').onclick = () => void start();
+$('talk').onclick = () => void (agent.state === 'off' ? start() : agent.pushToTalk());
 agent.on('recording', (on) => {
+  recording = on;
   const b = $('talk');
-  b.textContent = on ? 'Send what I said' : 'Push to talk';
+  b.textContent = on ? 'Send what I said' : 'Talk (Space)';
   b.setAttribute('aria-pressed', String(on));
+  renderState(agent.state);
+});
+// After a goodbye: back to the start screen. Space or Start begins a new session.
+agent.on('ended', () => {
+  ended = true;
+  const b = $<HTMLButtonElement>('start');
+  b.disabled = false;
+  b.textContent = 'Start Saarathi';
+  controls.forEach((c) => (c.disabled = true));
+  renderState('off');
 });
 $('stop').onclick = () => agent.stop();
 $('repeat').onclick = () => agent.repeat();
@@ -223,7 +246,11 @@ showRate(agent.rate);
 $('slower').onclick = () => (agent.rate = agent.rate - 0.1);
 $('faster').onclick = () => (agent.rate = agent.rate + 0.1);
 
-const checkbox = (id: string, key: 'simpler' | 'ageing' | 'earcons' | 'srRead', apply: () => void) => {
+const checkbox = (
+  id: string,
+  key: 'simpler' | 'ageing' | 'earcons' | 'srRead' | 'handsFree',
+  apply: () => void,
+) => {
   const box = $<HTMLInputElement>(id);
   box.checked = settings[key];
   box.onchange = () => {
@@ -240,13 +267,45 @@ checkbox('ageing', 'ageing', () => {
   if (settings.ageing && agent.rate === 1) agent.rate = 0.9;
 });
 checkbox('earcons', 'earcons', () => (earcons.enabled = settings.earcons));
+checkbox('hands-free', 'handsFree', () => void agent.setHandsFree(settings.handsFree));
 checkbox('sr-read', 'srRead', applySrRead);
 
+// ─── The talk key ─────────────────────────────────────────────────────────────
+// The microphone records only while the user talks to Saarathi: hold Space and let go to send, or tap Space, speak,
+// and tap it again. In a text field Space types a space, so there Ctrl + Space is the talk key.
+
+const HOLD_MS = 350;
+let downAt = 0;
+let sendOnRelease = false;
+let keyHeld = false;
+/** Resolves once recording has started (starting Saarathi can take a moment). */
+let talking: Promise<void> = Promise.resolve();
+
+const typing = (t: EventTarget | null) =>
+  t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
+const isTalkKey = (e: KeyboardEvent) => e.code === 'Space' && (e.ctrlKey || !typing(e.target));
+
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') agent.stop();
-  else if (e.code === 'Space' && e.ctrlKey) {
-    e.preventDefault();
-    if (agent.state === 'off') void agent.start().then(() => agent.pushToTalk());
-    else void agent.pushToTalk();
+  if (e.key === 'Escape') return agent.stop();
+  if (!isTalkKey(e)) return;
+  e.preventDefault(); // no page scroll, no button press: Space is for talking
+  if (e.repeat || keyHeld) return;
+  keyHeld = true;
+  if (agent.recording) {
+    sendOnRelease = false; // second tap: send now
+    void agent.stopTalking();
+    return;
   }
+  downAt = performance.now();
+  sendOnRelease = true;
+  talking = (agent.state === 'off' ? start() : Promise.resolve()).then(() => agent.startTalking());
+});
+
+document.addEventListener('keyup', (e) => {
+  if (e.code !== 'Space' || !keyHeld) return;
+  e.preventDefault();
+  keyHeld = false;
+  // Held: send on release. Tapped: keep recording until the next tap.
+  if (sendOnRelease && performance.now() - downAt >= HOLD_MS) void talking.then(() => agent.stopTalking());
+  sendOnRelease = false;
 });

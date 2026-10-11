@@ -69,9 +69,19 @@ Not `public/`: onnxruntime-web loads its `.mjs` with a dynamic `import()`, and V
 | Earcons            | Rising tone: ready. Blip: heard you. Soft tick every 2 s: thinking or working on Amazon, so a wait is never silent. Low tone: error. Can be turned off.                                                                                                                                                                                                                                               |
 | Repeat             | Replays the last answer from cached audio: instant, no backend call.                                                                                                                                                                                                                                                                                                                                  |
 
-## Push to talk
+## The talk key (default) and hands-free listening
 
-**Ctrl + Space** (or the **Push to talk** button): press, speak, press again to send. It records without voice detection, so it works when hands-free listening can't start, and it is the better choice in a noisy room (hands-free listening reacts to any speech nearby: press **Pause listening** first). While recording, Saarathi stops talking and hands-free listening pauses, so nothing is sent twice. Clips under 0.4 s are ignored.
+The microphone records **only while the user talks to Saarathi**:
+
+- **Hold Space** while you speak and let go to send, or **tap Space**, speak, and **tap it again**. The **Talk (Space)** button does the same as a tap. In the text box, Space types a space, so there **Ctrl + Space** is the talk key.
+- Pressing Space while Saarathi speaks interrupts it.
+- After Start, each greeting is followed by "Hold the space bar while you speak, then let go" in the same language (`press_space` prompt).
+- **Hands-free listening** (Settings, off by default) uses voice detection and reacts to any speech nearby: fine in a quiet room, not in a demo hall. `createVoiceAgent({ handsFree })`, `agent.setHandsFree(on)`.
+- API: `agent.startTalking()` / `agent.stopTalking()` (hold), `agent.pushToTalk()` (tap), `agent.recording`. Clips under 0.4 s are ignored.
+
+## Ending the session
+
+Saying **"thank you"**, **"bye"**, **"that's all"**, **"धन्यवाद"**, **"शुक्रिया"**, **"ధన్యవాదాలు"**, **"బై"** … as the whole sentence ends the session in that language: Saarathi says goodbye (`play_first: "goodbye"`), the backend returns `local_action: "end"`, and the agent stops listening and recording, forgets the session and emits `ended`. "Thank you, now show me phones" is a request, not a goodbye. Start or Space begins a new session.
 
 ## Troubleshooting the microphone
 
@@ -82,13 +92,13 @@ Every failure is spoken, not just shown:
 | "The microphone is blocked …"             | Chrome permission denied       | Address bar → site settings → Microphone: Allow, then **Resume listening** |
 | "I cannot find a microphone …"            | No input device                | Plug one in, then **Resume listening**                                     |
 | "The microphone is busy in another app …" | Another app holds it           | Close it, then **Resume listening**                                        |
-| "Hands-free listening could not start …"  | The voice detector didn't load | Use push to talk now; see the console for the cause                        |
+| "Hands-free listening could not start …"  | The voice detector didn't load | Use the talk key (Space) now; see the console for the cause                |
 
 If the console shows `VadAssetsError` or a 404 for `/vad/ort-wasm-simd-threaded.mjs?import`, the dev server isn't serving the detector files: restart `pnpm --filter @saarathi/voice dev`. (Seen once on 2026-10-11 after the dev server had been running for over an hour through several config reloads: it ended up serving the detector from the repo root's Vite cache. `apps/voice/vite.config.ts` now pins `root` and `cacheDir`.)
 
 ## Accessibility (apps/voice)
 
-- One large Start button; `role="status"` state line; keyboard: <kbd>Ctrl</kbd>+<kbd>Space</kbd> push to talk, <kbd>Esc</kbd> stops.
+- One large Start button; `role="status"` state line; keyboard: hold <kbd>Space</kbd> to talk (<kbd>Ctrl</kbd>+<kbd>Space</kbd> in the text box), <kbd>Esc</kbd> stops.
 - The conversation log has `role="log"` but `aria-live="off"` by default, so screen-reader users don't hear every answer twice (once from Saarathi, once from the screen reader). A setting turns it on.
 - Saarathi's lines carry `lang="te"` / `lang="hi"`, so a screen reader switches voice; the English source is shown under each line for sighted helpers.
 - Results are real lists, a `<table>` with `<caption>` and `scope` headers for comparisons, and links that say they open a new tab.

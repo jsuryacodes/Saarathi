@@ -20,7 +20,7 @@ describe('micProblem', () => {
 describe('push to talk', () => {
   const wav = new Blob(['RIFF'], { type: 'audio/wav' });
 
-  function setup(recorded: Blob | undefined) {
+  function setup(recorded: Blob | undefined, handsFree = true) {
     let recording = false;
     const recorder: Recorder = {
       get recording() {
@@ -65,15 +65,17 @@ describe('push to talk', () => {
       promptAudioUrl: () => 'http://b/a.wav',
     } as unknown as BackendApi;
     const extension = { isInstalled: async () => true, info: undefined } as unknown as SaarathiClient;
+    const listener = vi.fn(() => mic);
     const agent = createVoiceAgent({
       api,
       extension,
       player,
-      listener: () => mic,
+      listener,
       recorder: () => recorder,
       greeting: false,
+      handsFree,
     });
-    return { agent, api, mic, recorder, player };
+    return { agent, api, mic, recorder, player, listener };
   }
 
   it('first press records (pausing hands-free listening), second press sends the clip', async () => {
@@ -104,5 +106,52 @@ describe('push to talk', () => {
     await agent.start();
     await agent.pushToTalk();
     expect(player.speak).toHaveBeenCalledWith(expect.stringMatching(/microphone is blocked/), 'en');
+  });
+
+  it('keeps the microphone closed unless hands-free listening is on', async () => {
+    const { agent, listener, recorder } = setup(wav, false);
+    await agent.start();
+    expect(listener).not.toHaveBeenCalled();
+    expect(recorder.start).not.toHaveBeenCalled();
+    await agent.setHandsFree(true);
+    expect(listener).toHaveBeenCalledTimes(1);
+  });
+
+  it('hold to talk: records from startTalking to stopTalking, then sends', async () => {
+    const { agent, api } = setup(wav, false);
+    await agent.start();
+    await agent.startTalking();
+    expect(agent.recording).toBe(true);
+    await agent.startTalking(); // key repeat while held: ignored
+    await agent.stopTalking();
+    expect(agent.recording).toBe(false);
+    expect(api.understand).toHaveBeenCalledTimes(1);
+  });
+
+  it('a goodbye ends the session; the next start opens a new one', async () => {
+    const { agent, api } = setup(wav, false);
+    vi.mocked(api.understand).mockResolvedValueOnce({
+      session_id: 's1',
+      lang: 'te',
+      lang_locked: true,
+      lang_changed: false,
+      transcripts: {},
+      understanding: null,
+      commands: [],
+      reply: null,
+      local_action: 'end',
+      speed: null,
+      play_first: 'goodbye',
+      log: [],
+    });
+    const createSession = vi.spyOn(api, 'createSession');
+    await agent.start();
+    let ended = false;
+    agent.on('ended', () => (ended = true));
+    await agent.sendText('ధన్యవాదాలు');
+    expect(ended).toBe(true);
+    expect(agent.state).toBe('off');
+    await agent.start();
+    expect(createSession).toHaveBeenCalledTimes(2);
   });
 });
