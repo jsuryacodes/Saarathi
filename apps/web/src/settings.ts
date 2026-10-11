@@ -22,7 +22,7 @@ export interface Settings {
   /** Earcon volume, 0–1. */
   earconVolume: number;
   language: 'auto' | Lang;
-  /** The shopping modes chosen at the start (modes.ts). Remembered, and offered again pre-ticked next time. */
+  /** The shopping modes chosen at the start (modes.ts), offered again pre-ticked next time. */
   modes: Modes;
 }
 
@@ -38,7 +38,6 @@ export const DEFAULTS: Settings = {
   srReadsReplies: false,
   earconVolume: 0.6,
   language: 'auto',
-  // Nothing chosen yet: the first session starts as plain voice-first.
   modes: { ...NO_MODES, voice: true },
 };
 
@@ -70,8 +69,7 @@ export function parseSettings(raw: unknown): Settings {
 }
 
 function parseModes(v: unknown, d: Modes): Modes {
-  if (!v || typeof v !== 'object') return { ...d };
-  const m = v as Record<string, unknown>;
+  const m = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>;
   return { voice: bool(m.voice, d.voice), motor: bool(m.motor, d.motor), guided: bool(m.guided, d.guided) };
 }
 
