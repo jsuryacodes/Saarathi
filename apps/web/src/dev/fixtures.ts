@@ -5,6 +5,7 @@
  */
 import type { Item } from '@saarathi/extension-client';
 import { initialState, type AppState, type Lang, type Line, type PipelineTurn } from '../state/machine';
+import { EXTENSION_MISSING, OFFLINE, TASK_PROBLEMS } from '../voice/controller';
 
 export const STATES = [
   'start',
@@ -30,6 +31,8 @@ const LINES = {
   en: {
     greeting: 'Hello, I am Saarathi, your shopping assistant. Tell me what you would like to buy.',
     heard: 'show phones under 15000',
+    searching: 'Searching Amazon.',
+    reading: 'Reading the results.',
     count: 'There are 19 products for you.',
     best: 'Here are the best 5 options.',
     option1: 'Option 1, Redmi 13 5G, 13999 rupees, 4.2 stars, 5400 reviews.',
@@ -46,6 +49,8 @@ const LINES = {
   te: {
     greeting: 'నమస్కారం, నేను సారథి. మీ షాపింగ్‌లో సహాయం చేస్తాను. మీరు ఏమి కొనాలనుకుంటున్నారో చెప్పండి.',
     heard: 'పదిహేను వేల లోపు ఫోన్ చూపించు',
+    searching: 'అమెజాన్‌లో వెతుకుతున్నాను.',
+    reading: 'ఫలితాలు చదువుతున్నాను.',
     count: 'మీ కోసం 19 ఉత్పత్తులు ఉన్నాయి.',
     best: 'ఇక్కడ ఉత్తమ 5 ఎంపికలు ఉన్నాయి.',
     option1: 'ఎంపిక 1, రెడ్‌మీ 13 5G, 13999 రూపాయలు, 4.2 స్టార్లు, 5400 సమీక్షలు.',
@@ -62,6 +67,8 @@ const LINES = {
   hi: {
     greeting: 'नमस्ते, मैं सारथी हूँ, खरीदारी में आपकी मदद के लिए। बताइए, आप क्या खरीदना चाहते हैं?',
     heard: 'पंद्रह हज़ार के अंदर फ़ोन दिखाओ',
+    searching: 'अमेज़न पर खोज जारी है।',
+    reading: 'नतीजे पढ़े जा रहे हैं।',
     count: 'आपके लिए 19 उत्पाद हैं।',
     best: 'ये रहे सबसे अच्छे 5 विकल्प।',
     option1: 'विकल्प 1, रेडमी 13 5G, 13999 रुपये, 4.2 स्टार, 5400 रिव्यू।',
@@ -154,7 +161,6 @@ export function fixture(
     suggestions: ['Tell me more about the second one', 'Compare the first two', 'Slower'],
     pipeline: [pipeline],
   };
-  const problem = (title: string, detail: string, action: 'retry' | 'reload') => ({ title, detail, action });
 
   switch (name) {
     case 'start':
@@ -188,7 +194,7 @@ export function fixture(
           caption: { ...L('heard'), who: 'user' },
           results: undefined,
           turns: base.turns.slice(0, 1),
-          progress: { stage: 'reading_results', message: 'Reading 16 results.' },
+          progress: { command: 'search_product', stage: 'reading_results', message: L('reading').text, lang },
         },
       };
     case 'speaking':
@@ -251,7 +257,7 @@ export function fixture(
         state: {
           ...base,
           phase: 'confirming',
-          caption: { ...L('confirm'), who: 'asks' },
+          caption: { ...L('confirm'), who: 'saarathi' },
           confirm: { title: 'Motorola G57 Power 5G, 8 GB, 128 GB', price: '₹14,999', quantity: 1 },
           suggestions: ['Yes', 'No', 'Repeat that'],
         },
@@ -263,7 +269,7 @@ export function fixture(
           phase: 'handoff',
           caption: { ...L('signin'), who: 'saarathi' },
           handoff: { kind: 'login_required', prompt: LINES.en.signin },
-          progress: { stage: 'opening_product', message: 'Waiting for you to sign in.' },
+          progress: { command: 'search_product', stage: 'searching', message: L('searching').text, lang },
           suggestions: ['Stop', 'Repeat that'],
         },
       };
@@ -274,11 +280,7 @@ export function fixture(
           phase: 'error',
           extension: 'reload',
           caption: { ...L('extension'), who: 'saarathi' },
-          problem: problem(
-            'Can’t reach the Saarathi extension',
-            'Check it is installed and turned on in Chrome’s extensions page, then reload this page.',
-            'reload',
-          ),
+          problem: TASK_PROBLEMS.EXTENSION_UNAVAILABLE!,
           suggestions: ['Try again', 'What can you do?'],
         },
       };
@@ -291,11 +293,7 @@ export function fixture(
           caption: { ...L('missing'), who: 'saarathi' },
           results: undefined,
           turns: [],
-          problem: problem(
-            'The Saarathi extension isn’t installed',
-            'Saarathi needs its Chrome extension to search Amazon. Ask a helper to install it, then reload this page.',
-            'reload',
-          ),
+          problem: EXTENSION_MISSING,
           suggestions: ['What can you do?'],
         },
       };
@@ -305,11 +303,7 @@ export function fixture(
           ...base,
           phase: 'offline',
           caption: { ...L('offline'), who: 'saarathi' },
-          problem: problem(
-            'Saarathi’s server isn’t answering',
-            'Check that this computer is online and the Saarathi server is running. Your conversation is kept.',
-            'retry',
-          ),
+          problem: OFFLINE,
           suggestions: ['Try again'],
         },
       };

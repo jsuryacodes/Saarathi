@@ -9,7 +9,9 @@ import {
   type Event,
   type Phase,
   type Problem,
+  workingWord,
 } from './machine';
+import type { Stage } from '@saarathi/extension-client';
 
 const run = (events: Event[], from: AppState = initialState) => events.reduce(reduce, from);
 const te = { text: 'పదిహేను వేల లోపు ఫోన్ చూపించు', textEn: 'show phones under 15000', lang: 'te' as const };
@@ -18,16 +20,15 @@ const reply = {
   textEn: 'Here are the best 5 options.',
   lang: 'te' as const,
 };
+const searching = {
+  command: 'search_product',
+  stage: 'searching',
+  message: 'అమెజాన్‌లో వెతుకుతున్నాను.',
+  lang: 'te',
+} as const;
 const problem: Problem = { title: 'Can’t reach the extension', detail: 'Reload the page.', action: 'reload' };
 const idle = run([{ type: 'START' }, { type: 'GREETING_DONE' }]);
-const working = run(
-  [
-    { type: 'TALK_DOWN' },
-    { type: 'TALK_UP' },
-    { type: 'PROGRESS', stage: 'searching', message: 'Searching Amazon.' },
-  ],
-  idle,
-);
+const working = run([{ type: 'TALK_DOWN' }, { type: 'TALK_UP' }, { type: 'PROGRESS', ...searching }], idle);
 
 describe('state machine', () => {
   it('walks a whole spoken turn', () => {
@@ -38,7 +39,7 @@ describe('state machine', () => {
       [{ type: 'TALK_UP' }, 'understanding'],
       [{ type: 'HEARD', line: te }, 'understanding'],
       [{ type: 'LANG', lang: 'te', locked: true }, 'understanding'],
-      [{ type: 'PROGRESS', stage: 'searching', message: 'Searching Amazon.' }, 'working'],
+      [{ type: 'PROGRESS', ...searching }, 'working'],
       [{ type: 'SPEAK', line: reply, index: 1, total: 2 }, 'speaking'],
       [{ type: 'REPLY_DONE', turn: { ...reply, who: 'saarathi' } }, 'idle'],
     ];
@@ -82,9 +83,7 @@ describe('state machine', () => {
     const stopped = reduce(working, { type: 'STOP' });
     expect(stopped.phase).toBe('idle');
     expect(stopped.progress).toBeUndefined();
-    expect(
-      reduce(stopped, { type: 'PROGRESS', stage: 'ranking', message: 'Picking the best options.' }),
-    ).toBe(stopped);
+    expect(reduce(stopped, { type: 'PROGRESS', ...searching, stage: 'ranking' })).toBe(stopped);
   });
 
   it('lets talking interrupt anything after Start', () => {
@@ -93,7 +92,7 @@ describe('state machine', () => {
     const confirming = run(
       [
         { type: 'TEXT', text: 'add the second one' },
-        { type: 'ASK_CONFIRM', confirm: { title: 'Moto', quantity: 1 }, line: reply },
+        { type: 'ASK_CONFIRM', confirm: { title: 'Moto', quantity: 1 } },
       ],
       idle,
     );
@@ -105,23 +104,23 @@ describe('state machine', () => {
     }
   });
 
-  it('holds the confirm question only while confirming', () => {
+  it('holds the confirm question only while confirming, while the question is spoken', () => {
     const s = run(
       [
         { type: 'TEXT', text: 'add it' },
-        {
-          type: 'ASK_CONFIRM',
-          confirm: { title: 'Motorola G57', price: '₹14,999', quantity: 1 },
-          line: reply,
-        },
+        { type: 'ASK_CONFIRM', confirm: { title: 'Motorola G57', price: '₹14,999', quantity: 1 } },
+        // The question is spoken, then logged: the screen keeps waiting for the answer.
+        { type: 'SPEAK', line: reply, index: 1, total: 1 },
+        { type: 'REPLY_DONE', turn: { ...reply, who: 'saarathi' } },
       ],
       idle,
     );
     expect(s).toMatchObject({
       phase: 'confirming',
       confirm: { title: 'Motorola G57' },
-      caption: { who: 'asks' },
+      caption: { who: 'saarathi', text: reply.text },
     });
+    expect(s.turns.at(-1)).toMatchObject({ who: 'saarathi', text: reply.text });
     expect(reduce(s, { type: 'STOP' }).confirm).toBeUndefined();
     const answered = reduce(s, { type: 'TEXT', text: 'yes' });
     expect(answered.phase).toBe('understanding');
@@ -129,7 +128,13 @@ describe('state machine', () => {
   });
 
   it('pauses for a hand-off and resumes working', () => {
-    const s = reduce(working, { type: 'HANDOFF', handoff: { kind: 'login_required', prompt: 'Sign in.' } });
+    const s = run(
+      [
+        { type: 'HANDOFF', handoff: { kind: 'login_required', prompt: 'Sign in.' } },
+        { type: 'SPEAK', line: reply, index: 1, total: 1 },
+      ],
+      working,
+    );
     expect(s).toMatchObject({
       phase: 'handoff',
       handoff: { kind: 'login_required' },
@@ -144,6 +149,9 @@ describe('state machine', () => {
     const failed = reduce(working, { type: 'FAIL', problem });
     expect(failed).toMatchObject({ phase: 'error', problem });
     expect(failed.progress).toBeUndefined();
+    // The problem is spoken and logged without leaving it.
+    const said = run([{ type: 'SPEAK', line: reply, index: 1, total: 1 }, { type: 'REPLY_DONE' }], failed);
+    expect(said).toMatchObject({ phase: 'error', problem, caption: { text: reply.text } });
     const retried = reduce(failed, { type: 'TALK_DOWN' });
     expect(retried.phase).toBe('listening');
     expect(retried).not.toHaveProperty('problem');
@@ -187,7 +195,16 @@ describe('state machine', () => {
 
   it('describes every phase and the stage track', () => {
     for (const s of Object.values(SPEC)) expect(s.key).toBeTruthy();
-    expect(trackFor('reading_results').map((s) => s.status)).toEqual(['done', 'done', 'now', 'next']);
-    expect(trackFor('verifying').at(-1)).toEqual({ label: 'Checking the cart', status: 'now' });
+    const track = (command: string, stage: Stage) => trackFor({ command, stage });
+    expect(track('search_product', 'reading_results').map((s) => s.status)).toEqual([
+      'done',
+      'done',
+      'now',
+      'next',
+    ]);
+    expect(track('add_to_cart', 'verifying').at(-1)).toEqual({ label: 'Checking the cart', status: 'now' });
+    // The same stage in another command's track: opening the cart is not opening a search.
+    expect(track('get_cart', 'opening_site')[0]).toEqual({ label: 'Opening your cart', status: 'now' });
+    expect(workingWord('get_product_details')).toBe('Reading the product…');
   });
 });

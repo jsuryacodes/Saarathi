@@ -3,11 +3,20 @@
  * machine, and the screen's controls back to it. Framework-free: React only renders the state and calls these
  * actions, and the tests drive it with a fake agent.
  */
-import type { SaarathiClient } from '@saarathi/extension-client';
+import type {
+  ClientErrorCode,
+  Item,
+  Price,
+  ProductDetails,
+  SaarathiClient,
+  TaskResultPayload,
+} from '@saarathi/extension-client';
 import type { Earcons, LogEntry, PushToTalk, VoiceAgent } from '@saarathi/voice-client';
 import { speechRate, type Settings } from '../settings';
 import {
   scriptLang,
+  type AppState,
+  type Confirm,
   type Event,
   type Lang,
   type Line,
@@ -67,6 +76,63 @@ export const MIC: Problem = {
     'Allow the microphone for this page (the icon in Chrome’s address bar), then press Space. You can also type below.',
   action: 'retry',
 };
+export const EXTENSION_MISSING: Problem = {
+  title: 'The Saarathi extension isn’t installed',
+  detail:
+    'Saarathi needs its Chrome extension to search Amazon. Ask a helper to install it, then reload this page.',
+  action: 'reload',
+};
+const EXTENSION_GONE: Problem = {
+  title: 'Can’t reach the Saarathi extension',
+  detail: 'Check it is installed and turned on in Chrome’s extensions page, then reload this page.',
+  action: 'reload',
+};
+export const EXTENSION_UPDATED: Problem = {
+  title: 'Saarathi was updated',
+  detail: 'Reload this page to connect to the new version. Your settings are kept.',
+  action: 'reload',
+};
+/** What Saarathi says about the extension (INTEGRATION.md §6), in the session language. */
+const SAY_MISSING =
+  'To shop on Amazon I need the Saarathi Chrome extension. Please ask a helper to install it, then reload this page.';
+const SAY_UPDATED = 'Saarathi was updated. Please reload this page.';
+
+const retry = (title: string, detail: string): Problem => ({ title, detail, action: 'retry' });
+/**
+ * What each extension error leaves on screen once Saarathi has said it (the backend speaks a line for every code,
+ * INTEGRATION.md §5). null: an answer rather than a problem (stopped, declined, nothing found, out of stock, can't do
+ * that yet, no answer), so the spoken reply is enough.
+ */
+export const TASK_PROBLEMS: Record<ClientErrorCode, Problem | null> = {
+  CANCELLED: null,
+  USER_DECLINED: null,
+  USER_TIMEOUT: null,
+  NO_RESULTS: null,
+  PRODUCT_UNAVAILABLE: null,
+  UNSUPPORTED_INTENT: null,
+  TIMEOUT: retry('Amazon is taking too long', 'Amazon is sometimes slow. Press Space and ask again.'),
+  NAVIGATION_FAILED: retry(
+    'Couldn’t open Amazon',
+    'Check that this computer is online, then press Space and ask again.',
+  ),
+  PARSE_FAILED: retry('Couldn’t read the Amazon page', 'Press Space and ask again.'),
+  LOGIN_REQUIRED: retry(
+    'Amazon wants you to sign in',
+    'Sign in on the Amazon tab, or ask a sighted helper to, then press Space and ask again.',
+  ),
+  CAPTCHA: retry(
+    'Amazon is showing a security check',
+    'A sighted helper may need to complete it on the Amazon tab. Then press Space and ask again.',
+  ),
+  CART_FAILED: retry(
+    'Couldn’t confirm it is in your cart',
+    'It may not have been added. Say “What is in my cart?” to check.',
+  ),
+  BLOCKED_ACTION: retry('Stopped before checkout', 'Saarathi never buys or checks out. Nothing was ordered.'),
+  BAD_REQUEST: retry('Saarathi got confused', 'Press Space and say it another way.'),
+  INTERNAL: retry('Something went wrong in the extension', 'Press Space and ask again.'),
+  EXTENSION_UNAVAILABLE: EXTENSION_GONE,
+};
 
 const LANG_NAME: Record<Lang, string> = { te: 'Telugu', hi: 'Hindi', en: 'English' };
 /** Backend and extension stage names, as people say them. */
@@ -82,15 +148,52 @@ export function stepLabel({ stage }: LogEntry): string {
   return stage.replaceAll('_', ' ');
 }
 
+const quantity = (q: unknown) => Math.min(5, Math.max(1, Math.round(Number(q)) || 1));
+
 export function connectVoice({ agent, ptt, earcons, extension, dispatch, onSettings }: VoiceDeps): Voice {
   let greeting = false;
+  let greeted = false;
   let typed = false;
   let applying = false;
   let chosen: Settings['language'] = 'auto';
-  let agentState = agent.state;
   let reply: Line[] = [];
   let turns = 0;
   let current: PipelineTurn | undefined;
+  let prev = agent.state;
+  let ext: AppState['extension'] = 'checking';
+  let warned: AppState['extension'] | undefined;
+  /** What the extension returned this turn, and how it failed. */
+  let found: TaskResultPayload[] = [];
+  let failed: ClientErrorCode | undefined;
+  /** The last search's items and the last product read: what "the second one" or "it" refers to. */
+  let items: Item[] = [];
+  let product: ProductDetails | undefined;
+
+  /** The item the backend's add-to-cart question is about, found the way the backend finds it. */
+  function held(slots: Record<string, unknown>): Item | ProductDetails | undefined {
+    const asin = typeof slots.asin === 'string' ? slots.asin.trim().toUpperCase() : undefined;
+    if (asin) return [...items, product].find((p) => p?.asin === asin);
+    if (typeof slots.item_ref === 'number') return items.find((i) => i.rank === slots.item_ref);
+    return product ?? (items.length === 1 ? items[0] : undefined);
+  }
+  const confirmOf = (p: Item | ProductDetails, q: unknown): Confirm => ({
+    title: p.spokenTitle,
+    ...(p.price && { price: p.price.display }),
+    quantity: quantity(q),
+  });
+
+  function setExtension(s: AppState['extension']) {
+    ext = s;
+    dispatch({ type: 'EXTENSION', status: s });
+    warn();
+  }
+  /** Says and shows an extension problem once, after the greeting (INTEGRATION.md §6). */
+  function warn() {
+    if (!greeted || warned === ext || (ext !== 'missing' && ext !== 'reload')) return;
+    warned = ext;
+    dispatch({ type: 'FAIL', problem: ext === 'missing' ? EXTENSION_MISSING : EXTENSION_UPDATED });
+    void agent.say(ext === 'missing' ? SAY_MISSING : SAY_UPDATED);
+  }
 
   const log = () =>
     current &&
@@ -107,12 +210,19 @@ export function connectVoice({ agent, ptt, earcons, extension, dispatch, onSetti
       }),
     });
     reply = [];
+    // An extension problem stays on screen once Saarathi has said it.
+    const problem = failed && TASK_PROBLEMS[failed];
+    failed = undefined;
+    if (problem) dispatch({ type: 'FAIL', problem });
   }
 
   const off = [
     agent.on('greeting', (on) => {
       greeting = on;
-      if (!on) dispatch({ type: 'GREETING_DONE' });
+      if (on) return;
+      dispatch({ type: 'GREETING_DONE' });
+      greeted = true;
+      warn();
     }),
     agent.on('caption', (c) => {
       if (c.who === 'user') return; // the page shows the user's words from TEXT and `understood`
@@ -142,11 +252,20 @@ export function connectVoice({ agent, ptt, earcons, extension, dispatch, onSetti
       if (!typed && text) dispatch({ type: 'HEARD', line: heard });
       dispatch({ type: 'LANG', lang: u.lang, locked: u.lang_locked });
       typed = false;
+      found = [];
+      failed = undefined;
       // Saying "Hindi" switches language; if one was chosen in settings, the setting follows the voice.
       if (chosen !== 'auto' && u.lang_locked && u.lang !== chosen) onSettings({ language: u.lang });
       const intent = u.understanding?.intent;
       if (intent && SUGGESTIONS[intent]) dispatch({ type: 'SUGGEST', phrases: SUGGESTIONS[intent] });
       current = { n: ++turns, heard, steps: [], pairs: [] };
+      // The backend holds a cart add behind its gate and asks: show the item with Yes / No while it asks.
+      const item =
+        intent === 'add_to_cart' &&
+        !u.commands.length &&
+        u.reply?.chunks.length &&
+        held(u.understanding!.slots);
+      if (item) dispatch({ type: 'ASK_CONFIRM', confirm: confirmOf(item, u.understanding!.slots.quantity) });
     }),
     agent.on('log', ({ entries }) => {
       if (!current) return;
@@ -160,18 +279,53 @@ export function connectVoice({ agent, ptt, earcons, extension, dispatch, onSetti
       log();
     }),
     agent.on('state', (s) => {
-      const prev = agentState;
-      agentState = s;
-      if (greeting) return;
-      if (s === 'working') dispatch({ type: 'PROGRESS', stage: 'opening_site', message: '' });
-      if (s === 'listening' && (prev === 'thinking' || prev === 'working' || prev === 'speaking'))
-        finishReply();
+      if (!greeting && s === 'listening' && prev !== 'off' && prev !== 'listening') finishReply();
+      prev = s;
     }),
-    agent.on('status', (message) => {
-      if (agentState === 'working' && message) dispatch({ type: 'PROGRESS', stage: 'searching', message });
+    agent.on('progress', (p) =>
+      dispatch({ type: 'PROGRESS', command: p.command, stage: p.stage, message: p.text, lang: p.lang }),
+    ),
+    agent.on('question', (q) => {
+      if (!q) return dispatch({ type: 'HANDOFF_CLEARED' });
+      if (q.kind === 'confirm_action') {
+        // Amazon's own cart question (not the one the user just said yes to): the user answers it.
+        const d = q.details ?? {};
+        const item = held({ asin: d.asin });
+        const price = (d.price as Price | null | undefined)?.display;
+        const confirm = item
+          ? confirmOf(item, d.quantity)
+          : {
+              title: String(d.title ?? 'This product'),
+              ...(price && { price }),
+              quantity: quantity(d.quantity),
+            };
+        return dispatch({ type: 'ASK_CONFIRM', confirm });
+      }
+      if (q.kind !== 'choose') dispatch({ type: 'HANDOFF', handoff: { kind: q.kind, prompt: q.prompt } });
+    }),
+    agent.on('extension', (x) => {
+      if ('error' in x) return void (failed = x.error.code as ClientErrorCode);
+      found = x.results;
+      for (const r of x.results) {
+        if (r.intent === 'search_product') items = r.data.items;
+        if (r.intent === 'get_product_details') product = r.data;
+      }
     }),
     agent.on('display', (d) => {
-      if (d.table?.columns.length)
+      const search = found.find((r) => r.intent === 'search_product');
+      if (search?.intent === 'search_product' && search.data.items.length) {
+        // The extension's items, as many and in the order the backend chose to show (fewer in older-adult mode).
+        const all = search.data.items;
+        const shown = d.links.flatMap((l) => all.find((i) => l.href.includes(i.asin)) ?? []);
+        dispatch({
+          type: 'RESULTS',
+          results: {
+            kind: 'list',
+            heading: d.heading || `Results for ${search.data.query}`,
+            items: shown.length ? shown : all,
+          },
+        });
+      } else if (d.table?.columns.length)
         dispatch({
           type: 'RESULTS',
           results: { kind: 'table', heading: d.heading || d.table.caption, table: d.table },
@@ -213,19 +367,14 @@ export function connectVoice({ agent, ptt, earcons, extension, dispatch, onSetti
       dispatch({ type: 'SUGGEST', phrases: FIRST });
       win?.addEventListener('offline', goneOffline);
       win?.addEventListener('online', backOnline);
-      void extension
-        .isInstalled()
-        .then((ok) => dispatch({ type: 'EXTENSION', status: ok ? 'connected' : 'missing' }));
-      off.push(
-        extension.onStatus((s) =>
-          dispatch({ type: 'EXTENSION', status: s.connected ? 'connected' : 'reload' }),
-        ),
-      );
+      void extension.isInstalled().then((ok) => setExtension(ok ? 'connected' : 'missing'));
+      off.push(extension.onStatus((s) => setExtension(s.connected ? 'connected' : 'reload')));
       ptt.open().catch(micFailed); // Chrome asks for the microphone now, while the greeting plays
       await agent.start();
     },
     talkDown() {
-      agent.stop(); // talking always wins: the greeting, a reply or a running task stops
+      // Talking wins: the greeting, a reply or a running task stops (unless Amazon waits for this answer).
+      agent.hush();
       dispatch({ type: 'TALK_DOWN' });
       earcons.play('mic open');
       if (ptt.ready) ptt.begin();
@@ -235,7 +384,8 @@ export function connectVoice({ agent, ptt, earcons, extension, dispatch, onSetti
       const wav = ptt.end();
       dispatch({ type: 'TALK_UP' });
       if (wav) return void agent.sendAudio(wav);
-      earcons.play('mic closed'); // a tap, not speech
+      earcons.play('mic closed'); // a tap, not speech: nothing is going on any more
+      agent.stop();
       dispatch({ type: 'STOP' });
     },
     stop() {

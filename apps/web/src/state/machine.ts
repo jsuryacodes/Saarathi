@@ -32,7 +32,7 @@ export interface Line {
   lang: Lang;
 }
 export interface Caption extends Line {
-  who: 'saarathi' | 'user' | 'asks';
+  who: 'saarathi' | 'user';
 }
 export interface Turn extends Line {
   who: 'user' | 'saarathi';
@@ -48,6 +48,12 @@ export type Results =
   | { kind: 'table'; heading: string; table: Table }
   /** The backend's display when there are no structured items: product details, cart, reviews. */
   | { kind: 'bullets'; heading: string; bullets: string[]; links: { href: string; label: string }[] };
+export interface Progress {
+  command: string;
+  stage: Stage;
+  message: string;
+  lang: Lang;
+}
 export interface Confirm {
   title: string;
   price?: string;
@@ -80,7 +86,8 @@ export interface AppState {
   caption?: Caption;
   /** Which chunk of the reply is playing (1-based). */
   chunk?: { index: number; total: number };
-  progress?: { stage: Stage; message: string };
+  /** What the extension is doing: the command it runs, its stage and the line spoken for it (in `lang`). */
+  progress?: Progress;
   confirm?: Confirm;
   handoff?: Handoff;
   problem?: Problem;
@@ -101,10 +108,10 @@ export type Event =
   | { type: 'TALK_UP' }
   | { type: 'TEXT'; text: string }
   | { type: 'HEARD'; line: Line }
-  | { type: 'PROGRESS'; stage: Stage; message: string }
+  | ({ type: 'PROGRESS' } & Progress)
   | { type: 'SPEAK'; line: Line; index: number; total: number }
   | { type: 'REPLY_DONE'; turn?: Turn }
-  | { type: 'ASK_CONFIRM'; confirm: Confirm; line: Line }
+  | { type: 'ASK_CONFIRM'; confirm: Confirm }
   | { type: 'HANDOFF'; handoff: Handoff }
   | { type: 'HANDOFF_CLEARED' }
   | { type: 'FAIL'; problem: Problem }
@@ -133,8 +140,14 @@ const STARTED: Phase[] = [
 ];
 const BUSY: Phase[] = ['understanding', 'working', 'speaking', 'confirming', 'handoff'];
 
-/** [phases the event may come from, phase it leads to]. Events not listed only update data. */
-const MOVES: Partial<Record<Event['type'], [from: Phase[], to: Phase]>> = {
+/** Phases that wait on the user or show a problem: Saarathi's words update in them without leaving them. */
+const HOLDING: Phase[] = ['confirming', 'handoff', 'error', 'offline'];
+
+/**
+ * [phases the event may come from, phase it leads to, phases where it applies but stays put]. Events not listed only
+ * update data.
+ */
+const MOVES: Partial<Record<Event['type'], [from: Phase[], to: Phase, stay?: Phase[]]>> = {
   START: [['start'], 'greeting'],
   GREET: [['greeting'], 'greeting'],
   GREETING_DONE: [['greeting'], 'idle'],
@@ -145,11 +158,13 @@ const MOVES: Partial<Record<Event['type'], [from: Phase[], to: Phase]>> = {
   HEARD: [['understanding'], 'understanding'],
   // From speaking too: a "now speaking Hindi" prompt can play while the task starts.
   PROGRESS: [['understanding', 'working', 'speaking'], 'working'],
-  SPEAK: [['understanding', 'working', 'speaking', 'handoff'], 'speaking'],
+  // From idle too: Saarathi can speak up by itself (the extension needs a reload).
+  SPEAK: [['idle', 'understanding', 'working', 'speaking'], 'speaking', HOLDING],
   // A turn can also end without speech (an empty reply, or a request that was dropped).
-  REPLY_DONE: [['understanding', 'working', 'speaking'], 'idle'],
-  ASK_CONFIRM: [['understanding', 'speaking'], 'confirming'],
-  HANDOFF: [['working'], 'handoff'],
+  REPLY_DONE: [['understanding', 'working', 'speaking'], 'idle', HOLDING],
+  // The backend's add-to-cart question (with the understanding), or Amazon's own (while working).
+  ASK_CONFIRM: [['understanding', 'working', 'speaking'], 'confirming'],
+  HANDOFF: [['understanding', 'working'], 'handoff'],
   HANDOFF_CLEARED: [['handoff'], 'working'],
   FAIL: [STARTED, 'error'],
   OFFLINE: [STARTED, 'offline'],
@@ -178,14 +193,15 @@ export const initialState: AppState = {
 
 export function canHandle(phase: Phase, type: Event['type']): boolean {
   const move = MOVES[type];
-  return !move || move[0].includes(phase);
+  return !move || move[0].includes(phase) || !!move[2]?.includes(phase);
 }
 
 export function reduce(state: AppState, event: Event): AppState {
   if (event.type === 'DEV_SET') return event.state;
+  if (!canHandle(state.phase, event.type)) return state;
   const move = MOVES[event.type];
-  if (move && !move[0].includes(state.phase)) return state;
-  const next: AppState = { ...state, ...update(state, event), phase: move ? move[1] : state.phase };
+  const phase = move && move[0].includes(state.phase) ? move[1] : state.phase;
+  const next: AppState = { ...state, ...update(state, event), phase };
   for (const [key, phases] of Object.entries(OWNED) as [keyof typeof OWNED, Phase[]][])
     if (!phases.includes(next.phase)) delete next[key];
   return next;
@@ -206,13 +222,13 @@ function update(state: AppState, e: Event): Partial<AppState> {
     case 'HEARD':
       return { caption: { ...e.line, who: 'user' }, turns: [...state.turns, { ...e.line, who: 'user' }] };
     case 'PROGRESS':
-      return { progress: { stage: e.stage, message: e.message } };
+      return { progress: { command: e.command, stage: e.stage, message: e.message, lang: e.lang } };
     case 'SPEAK':
       return { caption: { ...e.line, who: 'saarathi' }, chunk: { index: e.index, total: e.total } };
     case 'REPLY_DONE':
       return e.turn ? { turns: [...state.turns, e.turn] } : {};
     case 'ASK_CONFIRM':
-      return { confirm: e.confirm, caption: { ...e.line, who: 'asks' } };
+      return { confirm: e.confirm };
     case 'HANDOFF':
       return { handoff: e.handoff };
     case 'FAIL':
@@ -277,34 +293,42 @@ export const SPEC: Record<Phase, { key: string; sub: string; announce: string; e
   },
 };
 
-/** The talk key's word while working depends on what the extension is doing. */
-export function workingWord(stage: Stage | undefined): string {
-  if (stage === 'opening_product' || stage === 'reading_details') return 'Reading the product…';
-  if (stage === 'adding_to_cart' || stage === 'verifying' || stage === 'awaiting_user')
-    return 'Adding to your cart…';
-  return 'Searching Amazon…';
-}
+/** The talk key's word while working: what the extension's command is doing. */
+const WORKING: Record<string, string> = {
+  search_product: 'Searching Amazon…',
+  get_product_details: 'Reading the product…',
+  add_to_cart: 'Adding to your cart…',
+  get_cart: 'Reading your cart…',
+};
+export const workingWord = (command: string | undefined) => WORKING[command ?? ''] ?? 'Working on Amazon…';
 
-/** The stage track shown while working: the steps of the task the current stage belongs to. */
-const TRACKS: { stages: Stage[]; label: string }[][] = [
-  [
+/** The stage track shown while working: the steps of the command, from the extension's stages. */
+const TRACKS: Record<string, { stages: Stage[]; label: string }[]> = {
+  search_product: [
     { stages: ['opening_site'], label: 'Opening Amazon' },
     { stages: ['searching'], label: 'Searching' },
     { stages: ['reading_results', 'reading_more_pages'], label: 'Reading results' },
-    { stages: ['ranking', 'done'], label: 'Picking the best' },
+    { stages: ['ranking', 'reading_details', 'done'], label: 'Picking the best' },
   ],
-  [
+  get_product_details: [
     { stages: ['opening_product'], label: 'Opening the product' },
     { stages: ['reading_details', 'done'], label: 'Reading the details' },
   ],
-  [
-    { stages: ['awaiting_user'], label: 'Checking with you' },
+  add_to_cart: [
+    { stages: ['opening_product', 'awaiting_user'], label: 'Opening the product' },
     { stages: ['adding_to_cart'], label: 'Adding to cart' },
     { stages: ['verifying', 'done'], label: 'Checking the cart' },
   ],
-];
-export function trackFor(stage: Stage): { label: string; status: 'done' | 'now' | 'next' }[] {
-  const track = TRACKS.find((t) => t.some((s) => s.stages.includes(stage))) ?? TRACKS[0]!;
+  get_cart: [
+    { stages: ['opening_site'], label: 'Opening your cart' },
+    { stages: ['reading_results', 'done'], label: 'Reading your cart' },
+  ],
+};
+export function trackFor({
+  command,
+  stage,
+}: Pick<Progress, 'command' | 'stage'>): { label: string; status: 'done' | 'now' | 'next' }[] {
+  const track = TRACKS[command] ?? [];
   const at = track.findIndex((s) => s.stages.includes(stage));
   return track.map((s, i) => ({ label: s.label, status: i < at ? 'done' : i === at ? 'now' : 'next' }));
 }
