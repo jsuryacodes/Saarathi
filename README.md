@@ -61,28 +61,49 @@ The toolbar **popup** shows the connection, the running task and the last error,
 
 Website integration: [`docs/INTEGRATION.md`](docs/INTEGRATION.md).
 
-### Talk to it (voice)
+### Talk to it: the voice website
 
-With the extension loaded and the backend running (`backend/README.md`), run `pnpm --filter @saarathi/voice dev`, open http://localhost:5176, press **Start Saarathi**, allow the microphone and talk in Telugu, Hindi or English. Details: [`docs/VOICE.md`](docs/VOICE.md).
+1. **Backend**, from `backend/` with its `.venv` (keys only in `backend/.env`; see `backend/README.md`):
+   - Bake the fixed prompts once, **while no backend is running** (the shared Bhashini sandbox can mix up concurrent TTS calls): `python -m scripts.bake_prompts` (about 10 minutes; every WAV is checked with ASR).
+   - Then start it: `python -m uvicorn app.main:app --port 8000`.
+2. **Extension:** `pnpm build`, then load or reload `apps/extension/.output/chrome-mv3` in `chrome://extensions`.
+3. **Website:** `pnpm --filter @saarathi/web dev`, then open http://localhost:5173 in the same Chrome. `VITE_BACKEND_URL` changes the backend URL (a URL, never a key).
+4. Press **Start Saarathi** and allow the microphone. Saarathi reads out the shopping modes. Say "one", or tick them and press **Start shopping**.
+5. **Talk:**
+   - **Push to talk:** hold **Space**, talk, let go.
+   - **Hands-free:** mode 2, or Settings → Talk mode. Just talk; talking over Saarathi interrupts it.
+   - **Typing:** the "Type instead of speaking" box.
+6. **Keys:** **Esc** stops, **R** repeats, **+ / −** change speed, **Y / N** answer, **D** shows Behind the scenes, **?** lists the keys. With a screen reader, add **Alt** (Alt+R…).
 
-## 2-minute demo script
+`apps/voice` (http://localhost:5176) is a smaller page on the same voice client ([`docs/VOICE.md`](docs/VOICE.md)), and `apps/test-console` drives the extension without voice.
 
-Setup (before the audience arrives): extension loaded and pinned, test console open at http://localhost:5174 with **Speak events** ticked, an Amazon.in tab not needed (the extension opens its own), sound on. Signed in to Amazon.in in this Chrome if you want the item to land in your real cart.
+## 2-minute demo script (voice website)
 
-| Time | Do                                                                                                                                                                                | You should hear / see                                                                                                                                                                                                                                                 |
-| ---- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0:00 | Say: "A blind user asks for a really good phone under ₹50,000." Click **Phones under ₹50k**.                                                                                      | "Opening Amazon." · "Searching Amazon for smartphone under ₹50,000." An Amazon tab opens **in the background** with a green "Saarathi is working in this tab" bar; the toolbar badge shows **ON**.                                                                    |
-| 0:05 |                                                                                                                                                                                   | "Reading 16 results." · "Picking the best options." · "I found 16 matches for smartphone under ₹50,000. The top pick is the OnePlus Nord CE6 Lite, 8 GB, 256 GB at ₹32,999, rated 4.3 from 707 reviews. Want me to read all five?" Five phones, no cases or chargers. |
-| 0:25 | Point at the reasons under each phone: "under budget at …", "rated … from … reviews", "11% off". Say: "Ranked by a Bayesian rating, popularity and budget fit, not Amazon's ads." |                                                                                                                                                                                                                                                                       |
-| 0:35 | Say: "Tell me more about the second one." Click **Details for #2**.                                                                                                               | "The Motorola G57 Power 5G, 8 GB, 128 GB costs ₹… and is in stock. It's rated 4.2 from 1,248 reviews. Want me to read the key features?" Bullets and specs appear. About 2 seconds; the Amazon tab didn't even move.                                                  |
-| 0:55 | Say: "Add it to my cart." Click **Add to cart** (or **Add #2 to cart**).                                                                                                          | The extension opens the product and **asks**: "Add Motorola G57 Power 5G, 8 GB, 128 GB, ₹…, quantity 1, to your Amazon cart?" Say: "Nothing happens until the user says yes."                                                                                         |
-| 1:05 | Click **Yes**.                                                                                                                                                                    | "Adding it to your cart." · "Done. I added the Motorola G57 Power 5G… to your cart. You now have 1 item in your cart." The Amazon tab shows "Added to cart". Say: "It never goes near checkout: Buy Now and Place Order are blocked in code."                         |
-| 1:25 | Say: "Users change their minds." Click **Laptop under ₹60k with details**, then press **Stop Saarathi** in the toolbar popup (or **Cancel** in the console) a second later.       | "Okay, stopped." (`CANCELLED`) instantly; the badge and banner disappear.                                                                                                                                                                                             |
-| 1:40 | If Amazon shows a sign-in page or a security check at any point:                                                                                                                  | "Amazon wants you to sign in. I've opened the Amazon tab for you…" The Amazon tab comes to the front; after signing in, the task carries on by itself and focus returns to the console.                                                                               |
-| 1:50 | Wrap up: "The website does the talking and listening; the extension is a silent, safe pair of hands. Next: the real voice website on top of the same SDK."                        |                                                                                                                                                                                                                                                                       |
+**Setup (before the audience arrives):**
 
-Prices, counts and products are live Amazon.in data and will differ from the quotes above.
+- Backend running with baked prompts, and the extension loaded.
+- http://localhost:5173 open in Chrome, sound on.
+- Settings → Language → English, so the demo is easy to follow; say "Telugu" later to switch.
+- Behind the scenes closed.
+- To put the item in a real cart, sign in to Amazon.in in this Chrome.
+
+| Time | Do                                                                                                                            | You should hear / see                                                                                                                                                                                            |
+| ---- | ----------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0:00 | "Saarathi lets a blind shopper use Amazon.in by voice, in Telugu, Hindi or English." Press **Start Saarathi**.                | The shopping-mode question; "How do you want to shop?" with three choices.                                                                                                                                       |
+| 0:10 | Say **"one"**.                                                                                                                | "Okay…" in the chosen language; the key reads **Hold Space to talk**.                                                                                                                                            |
+| 0:15 | Hold Space: **"Show me phones under fifty thousand rupees."** Let go.                                                         | Falling earcon, a soft tick, then "Searching Amazon." · "Reading the results." · "Picking the best options." with the stage track moving. Five phones are listed with price, stars and reasons, and read out.    |
+| 0:45 | While it reads, hold Space: **"Tell me more about the second one."**                                                          | It stops at once (talking wins), then "Opening the product page." · "Reading the details." and the details.                                                                                                      |
+| 1:05 | Hold Space: **"Add it to my cart."**                                                                                          | "Add …, quantity 1, to your Amazon cart? Please say yes or no." The Yes / No block shows the same item, price and quantity.                                                                                      |
+| 1:15 | Press **Y** (or say "yes").                                                                                                   | "Adding it to your cart." · "It is in your cart." · "You now have … in your cart." Say: "Nothing is added without a yes, and checkout is blocked in code."                                                       |
+| 1:30 | Press **D**.                                                                                                                  | Behind the scenes: each turn's steps (Bhashini speech to text, Nemotron understanding, Amazon stages, translation, text to speech) with timings, and the English Saarathi thought in beside what the user heard. |
+| 1:45 | Hold Space: **"Telugu."** Then: **"పదిహేను వేల లోపు ఫోన్లు చూపించు."**                                                        | Saarathi switches to Telugu; progress and the answer are spoken in Telugu.                                                                                                                                       |
+| 1:55 | Wrap up: "One page that listens and speaks, a silent and safe pair of hands on Amazon, and Bhashini doing the language work." |                                                                                                                                                                                                                  |
+
+**Notes:**
+
+- Prices and products are live Amazon.in data and will differ.
+- The Bhashini sandbox is shared and sometimes slow. If a step stalls, press **Esc** and ask again.
 
 ## Status
 
-All milestones from [`docs/BUILD_PLAN.md`](docs/BUILD_PLAN.md) §9 are done (PRs #0–#8). The voice backend (`backend/`: Bhashini ASR/MT/TTS/OCR in Telugu, Hindi and English, NVIDIA Nemotron for understanding and answers) is built and tested offline; see [`backend/README.md`](backend/README.md), [`backend/BACKEND.md`](backend/BACKEND.md) and the plan in [`backend/docs/EXECUTION_PLAN.md`](backend/docs/EXECUTION_PLAN.md). Next: the teammate's website in `apps/web` on top of `@saarathi/extension-client` and the backend.
+All milestones from [`docs/BUILD_PLAN.md`](docs/BUILD_PLAN.md) §9 are done (PRs #0–#8). The voice backend (`backend/`: Bhashini ASR/MT/TTS/OCR in Telugu, Hindi and English, NVIDIA Nemotron for understanding and answers) is built and tested offline; see [`backend/README.md`](backend/README.md), [`backend/BACKEND.md`](backend/BACKEND.md) and the plan in [`backend/docs/EXECUTION_PLAN.md`](backend/docs/EXECUTION_PLAN.md). The voice website (`apps/web`, W1–W6, see `apps/web/README.md`) is built on `@saarathi/voice-client` and the backend.
