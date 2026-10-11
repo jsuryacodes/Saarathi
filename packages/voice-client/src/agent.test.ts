@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { NeedsUserPayload, SaarathiClient, TaskResultPayload } from '@saarathi/extension-client';
 import { createVoiceAgent } from './agent';
 import { BackendError, type BackendApi, type Chunk, type Reply, type UnderstandResponse } from './api';
+import type { Earcon, Earcons } from './earcons';
 import type { Player } from './player';
 
 const chunk = (text: string, extra: Partial<Chunk> = {}): Chunk => ({
@@ -119,11 +120,17 @@ function fakeExtension(script: Record<string, Script>) {
   return { ext: ext as unknown as SaarathiClient, started, responses, cancelled };
 }
 
+function fakeEarcons(): Earcons & { heard: Earcon[] } {
+  const heard: Earcon[] = [];
+  return { heard, volume: 1, enabled: true, play: (e) => void heard.push(e) };
+}
+
 const setup = (api: BackendApi, script: Record<string, Script> = {}) => {
   const player = fakePlayer();
+  const earcons = fakeEarcons();
   const x = fakeExtension(script);
-  const agent = createVoiceAgent({ api, extension: x.ext, player, greeting: false });
-  return { agent, player, ...x };
+  const agent = createVoiceAgent({ api, extension: x.ext, player, earcons, greeting: false });
+  return { agent, player, earcons, ...x };
 };
 
 describe('voice agent turn loop', () => {
@@ -328,5 +335,137 @@ describe('voice agent turn loop', () => {
     ]);
     expect(api.tts).toHaveBeenCalledTimes(1);
     expect(api.understand).toHaveBeenCalledTimes(1);
+  });
+
+  it('tells the page each caption’s language and place in the reply', async () => {
+    const api = fakeApi({
+      understand: vi.fn(async () =>
+        understood({ lang: 'te', reply: reply(chunk('ఒకటి', { tts_lang: 'te' }), chunk('two')) }),
+      ),
+    });
+    const { agent } = setup(api);
+    const captions: unknown[] = [];
+    agent.on('caption', (c) => captions.push(c));
+    await agent.sendText('x');
+    expect(captions).toEqual([
+      { who: 'user', text: 'x', lang: 'en' },
+      { who: 'saarathi', text: 'ఒకటి', textEn: 'ఒకటి', lang: 'te', index: 1, total: 2 },
+      { who: 'saarathi', text: 'two', textEn: 'two', lang: 'en', index: 2, total: 2 },
+    ]);
+  });
+
+  it('hands the whole understanding to the page before acting on it', async () => {
+    const u = withIntent('help', []);
+    const api = fakeApi({ understand: vi.fn(async () => u) });
+    const { agent } = setup(api);
+    const seen: UnderstandResponse[] = [];
+    agent.on('understood', (x) => seen.push(x));
+    await agent.sendText('help');
+    expect(seen).toEqual([u]);
+  });
+
+  it('sends the chosen language and voice with every request', async () => {
+    const api = fakeApi({
+      understand: vi.fn(async () => withIntent('get_cart', [{ name: 'get_cart', params: {} }])),
+      respond: vi.fn(async () => reply(chunk('x', { audio_url: null, audio_pending: true }))),
+    });
+    const { agent } = setup(api, { get_cart: (t) => t.resolve({}) });
+    agent.language = 'te';
+    agent.voice = 'male';
+    await agent.sendText('my cart');
+    expect(api.understand).toHaveBeenCalledWith(expect.objectContaining({ lang: 'te' }), expect.anything());
+    expect(api.respond).toHaveBeenCalledWith(expect.objectContaining({ gender: 'male' }), expect.anything());
+    expect(api.tts).toHaveBeenCalledWith(expect.objectContaining({ gender: 'male' }), expect.anything());
+  });
+
+  it('marks a spoken turn with earcons: mic closed, then done', async () => {
+    const api = fakeApi({ understand: vi.fn(async () => understood({ reply: reply(chunk('ok')) })) });
+    const { agent, earcons } = setup(api);
+    await agent.sendAudio(new Blob(['RIFF']));
+    expect(earcons.heard).toEqual(['mic closed', 'done']);
+    await agent.sendText('typed');
+    expect(earcons.heard).toEqual(['mic closed', 'done', 'done']);
+  });
+
+  it('plays the confirm earcon when the backend asks before adding to the cart', async () => {
+    const api = fakeApi({
+      understand: vi.fn(async () => ({ ...withIntent('add_to_cart', []), reply: reply(chunk('Add it?')) })),
+    });
+    const { agent, earcons } = setup(api);
+    await agent.sendText('add the second one');
+    expect(earcons.heard).toEqual(['confirm', 'done']);
+  });
+
+  it('ticks softly while a turn waits more than 1.5 s, and stops when it ends', async () => {
+    vi.useFakeTimers();
+    try {
+      let answer!: (u: UnderstandResponse) => void;
+      const api = fakeApi({ understand: vi.fn(() => new Promise<UnderstandResponse>((r) => (answer = r))) });
+      const { agent, earcons } = setup(api);
+      const turn = agent.sendText('slow');
+      await vi.advanceTimersByTimeAsync(1400);
+      expect(earcons.heard).toEqual([]);
+      await vi.advanceTimersByTimeAsync(1300); // 1.5 s, then 2.7 s
+      expect(earcons.heard).toEqual(['thinking', 'thinking']);
+      answer(understood({ reply: reply() }));
+      await turn;
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(earcons.heard).toEqual(['thinking', 'thinking']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('reports an unreachable backend as an error, after showing the line it speaks', async () => {
+    const api = fakeApi({
+      understand: vi.fn(async () => {
+        throw new BackendError(0, 'offline');
+      }),
+    });
+    const { agent, earcons } = setup(api);
+    const events: string[] = [];
+    agent.on('caption', (c) => events.push(`caption:${c.text.slice(0, 13)}`));
+    agent.on('error', (e) => events.push(`error:${e.kind}`));
+    await agent.sendText('x');
+    expect(events).toEqual(['caption:x', 'caption:I cannot reac', 'error:offline']);
+    expect(earcons.heard).toEqual(['error']);
+  });
+
+  it('greets once, in the chosen language only, without the dormant line, for push to talk', async () => {
+    const api = fakeApi({
+      prompts: vi.fn(async () => ({ greeting: { te: 'నమస్కారం', hi: 'नमस्ते', en: 'Hello' } }) as never),
+    });
+    const player = fakePlayer();
+    const x = fakeExtension({});
+    const agent = createVoiceAgent({
+      api,
+      extension: x.ext,
+      player,
+      greetingCycles: 1,
+      greetingGapMs: 0,
+      dormant: false,
+    });
+    const greeting: boolean[] = [];
+    agent.on('greeting', (g) => greeting.push(g));
+    await agent.start();
+    await vi.waitFor(() => expect(greeting).toEqual([true, false]));
+    expect(player.played).toEqual([
+      'http://b/audio/te/greeting.wav',
+      'http://b/audio/hi/greeting.wav',
+      'http://b/audio/en/greeting.wav',
+    ]);
+
+    const forced = createVoiceAgent({
+      api,
+      extension: x.ext,
+      player: fakePlayer(),
+      greetingGapMs: 0,
+      dormant: false,
+    });
+    forced.language = 'hi';
+    const played: string[] = [];
+    forced.on('caption', (c) => played.push(c.lang ?? ''));
+    await forced.start();
+    await vi.waitFor(() => expect(played).toEqual(['hi']));
   });
 });

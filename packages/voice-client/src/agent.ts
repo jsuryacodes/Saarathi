@@ -43,6 +43,11 @@ export interface Caption {
   text: string;
   /** English source of a Saarathi line (shown on hover or to sighted helpers); absent for the user. */
   textEn?: string;
+  /** Language of `text`, for `lang` attributes and the right font. */
+  lang?: Lang;
+  /** Which chunk of the reply this is (1-based) and how many there are. */
+  index?: number;
+  total?: number;
 }
 
 export interface AgentEvents {
@@ -56,6 +61,12 @@ export interface AgentEvents {
   lang: { lang: Lang; locked: boolean };
   rate: number;
   listening: boolean;
+  /** The whole /api/understand answer, before it is acted on (transcripts, intent, slots, language). */
+  understood: UnderstandResponse;
+  /** The greeting started (true) or ended or was skipped (false). */
+  greeting: boolean;
+  /** A turn failed: `offline` = the backend can't be reached; `backend` = it answered with an error. */
+  error: { kind: 'offline' | 'backend'; message: string };
 }
 
 export interface VoiceAgentOptions {
@@ -68,8 +79,12 @@ export interface VoiceAgentOptions {
   mode?: Mode;
   /** Play the te → hi → en greeting loop after start(). Default true. */
   greeting?: boolean;
-  /** Silence after each greeting, in ms. Default 5000 (BACKEND.md §5). */
+  /** Silence after each greeting, in ms. Default 5000 (BACKEND.md §5); 0 = straight on (push to talk). */
   greetingGapMs?: number;
+  /** Rounds of te → hi → en. Default 2 (hands-free); push to talk plays it once. */
+  greetingCycles?: number;
+  /** Play "I am still here" after the greeting. Default true (hands-free). */
+  dormant?: boolean;
 }
 
 export interface VoiceAgent {
@@ -86,6 +101,10 @@ export interface VoiceAgent {
   repeat(): Promise<void>;
   mode: Mode;
   rate: number;
+  /** TTS voice. */
+  voice: 'female' | 'male';
+  /** The language the user chose (sent as `lang` to /api/understand); undefined = automatic. */
+  language: Lang | undefined;
   readonly state: AgentState;
   readonly lang: Lang;
   on<E extends keyof AgentEvents>(event: E, cb: (e: AgentEvents[E]) => void): () => void;
@@ -94,7 +113,9 @@ export interface VoiceAgent {
 
 const GREETING_LANGS: Lang[] = ['te', 'hi', 'en'];
 const GREETING_CYCLES = 2;
-const TICK_MS = 2000;
+/** The thinking tick starts once a turn has waited this long, then repeats (DESIGN.md "Sound"). */
+const THINK_AFTER_MS = 1500;
+const TICK_MS = 1200;
 const OFFLINE_LINE: Record<Lang, string> = {
   en: 'I cannot reach the Saarathi server right now. Please check that it is running, then try again.',
   hi: 'अभी सारथी सर्वर से संपर्क नहीं हो पा रहा है। कृपया थोड़ी देर बाद फिर कोशिश कीजिए।',
@@ -132,6 +153,10 @@ export function createVoiceAgent(opts: VoiceAgentOptions): VoiceAgent {
   let task: SaarathiTask | undefined;
   let mic: Listener | undefined;
   let lastReply: Reply | undefined;
+  let voice: 'female' | 'male' = 'female';
+  let language: Lang | undefined;
+  /** Chunks spoken so far: a turn that spoke something ends with the `done` earcon. */
+  let spoken = 0;
 
   function setState(s: AgentState) {
     if (s === state) return;
@@ -160,7 +185,7 @@ export function createVoiceAgent(opts: VoiceAgentOptions): VoiceAgent {
   /** Plays a pre-recorded prompt; falls back to browser speech of its text. */
   async function playPrompt(key: FixedPromptKey, l: Lang, signal: AbortSignal) {
     const text = prompts?.[key]?.[l];
-    if (text) emit('caption', { who: 'saarathi', text });
+    if (text) emit('caption', { who: 'saarathi', text, lang: l });
     setState('speaking');
     try {
       await player.playUrl(api.promptAudioUrl(key, l), signal);
@@ -172,7 +197,7 @@ export function createVoiceAgent(opts: VoiceAgentOptions): VoiceAgent {
   /** Audio URL for one chunk: ready, fetched now (tts "first"), or null for browser speech. */
   function audioFor(c: Chunk, signal: AbortSignal): Promise<string | null> {
     if (!c.audio_pending) return Promise.resolve(c.audio_url);
-    return api.tts({ lang: c.tts_lang, text: c.text }, signal).then(
+    return api.tts({ lang: c.tts_lang, text: c.text, gender: voice }, signal).then(
       (r) => r.audio_url ?? null,
       () => null,
     );
@@ -214,7 +239,15 @@ export function createVoiceAgent(opts: VoiceAgentOptions): VoiceAgent {
       const url = (await audio[i]) ?? null;
       if (signal.aborted) break;
       resolved[i] = url;
-      emit('caption', { who: 'saarathi', text: c.text, textEn: c.text_en });
+      spoken++;
+      emit('caption', {
+        who: 'saarathi',
+        text: c.text,
+        textEn: c.text_en,
+        lang: c.tts_lang,
+        index: i + 1,
+        total: r.chunks.length,
+      });
       try {
         if (url) await player.playUrl(url, signal);
         else await player.speak(c.text, c.tts_lang, signal);
@@ -227,10 +260,10 @@ export function createVoiceAgent(opts: VoiceAgentOptions): VoiceAgent {
   /** Speaks an English line in the session language through the backend, or the browser if that fails. */
   async function sayEnglish(textEn: string, n: number, signal: AbortSignal) {
     try {
-      await playReply(await api.speak({ lang, text_en: textEn }, signal), n, signal);
+      await playReply(await api.speak({ lang, text_en: textEn, gender: voice }, signal), n, signal);
     } catch (e) {
       if (signal.aborted || isAbort(e)) return;
-      emit('caption', { who: 'saarathi', text: textEn });
+      emit('caption', { who: 'saarathi', text: textEn, lang: 'en' });
       await player.speak(textEn, 'en', signal);
     }
   }
@@ -252,6 +285,7 @@ export function createVoiceAgent(opts: VoiceAgentOptions): VoiceAgent {
       }
       // Sign-in, CAPTCHA or OTP: the extension has focused the Amazon tab and resumes by itself once it's done.
       emit('status', q.prompt);
+      earcons?.play('confirm');
       if (q.kind === 'login_required') void playPrompt('signin_needed', lang, signal);
       else void sayEnglish(q.prompt, n, signal);
     });
@@ -264,7 +298,12 @@ export function createVoiceAgent(opts: VoiceAgentOptions): VoiceAgent {
   // ─── One turn ─────────────────────────────────────────────────────────────
 
   async function understandWithRetry(input: { audio?: Blob; text?: string }, signal: AbortSignal) {
-    const req = { ...input, capabilities: extension.info?.capabilities, tts: 'first' as const };
+    const req = {
+      ...input,
+      capabilities: extension.info?.capabilities,
+      tts: 'first' as const,
+      lang: language,
+    };
     try {
       return await api.understand({ sessionId: await ensureSession(), ...req }, signal);
     } catch (e) {
@@ -283,24 +322,30 @@ export function createVoiceAgent(opts: VoiceAgentOptions): VoiceAgent {
     turn = ctl;
     const { signal } = ctl;
     const n = ++turnSeq;
-    earcons?.play('heard');
+    if (input.audio) earcons?.play('mic closed');
     setState('thinking');
-    if (input.text) emit('caption', { who: 'user', text: input.text });
+    if (input.text) emit('caption', { who: 'user', text: input.text, lang });
+    const stopTicks = thinkingTicks();
+    const spokenBefore = spoken;
 
     try {
       const u = await understandWithRetry(input, signal);
       if (signal.aborted) return;
       await handleUnderstanding(u, n, signal);
+      if (!signal.aborted && spoken > spokenBefore) earcons?.play('done');
     } catch (e) {
       if (signal.aborted || isAbort(e)) return;
       earcons?.play('error');
       const offline = e instanceof BackendError && e.status === 0;
-      emit(
-        'status',
-        offline ? 'Cannot reach the Saarathi server.' : `Something went wrong: ${(e as Error).message}`,
-      );
+      const message = offline
+        ? 'Cannot reach the Saarathi server.'
+        : `Something went wrong: ${(e as Error).message}`;
+      emit('status', message);
+      emit('caption', { who: 'saarathi', text: OFFLINE_LINE[lang], lang });
+      emit('error', { kind: offline ? 'offline' : 'backend', message });
       await player.speak(OFFLINE_LINE[lang], lang, signal);
     } finally {
+      stopTicks();
       if (turn === ctl) {
         turn = undefined;
         setState(state === 'off' ? 'off' : 'listening');
@@ -309,9 +354,10 @@ export function createVoiceAgent(opts: VoiceAgentOptions): VoiceAgent {
   }
 
   async function handleUnderstanding(u: UnderstandResponse, n: number, signal: AbortSignal) {
+    emit('understood', u);
     if (u.log.length) emit('log', { turn: n, entries: u.log });
     const heard = u.understanding?.chosen_transcript || u.transcripts[u.lang] || '';
-    if (heard && !u.transcripts.typed) emit('caption', { who: 'user', text: heard });
+    if (heard && !u.transcripts.typed) emit('caption', { who: 'user', text: heard, lang: u.lang });
     setLang(u.lang, u.lang_locked);
 
     if (u.local_action === 'set_speed' && u.speed) {
@@ -321,6 +367,8 @@ export function createVoiceAgent(opts: VoiceAgentOptions): VoiceAgent {
     if (u.local_action === 'stop') task?.cancel();
 
     if (!u.commands.length) {
+      // The backend holds a cart add behind its gate and asks first: mark the question with its earcon.
+      if (u.understanding?.intent === 'add_to_cart' && u.reply?.chunks.length) earcons?.play('confirm');
       if (u.play_first) await playPrompt(u.play_first, u.lang, signal);
       if (u.reply && !signal.aborted) await playReply(u.reply, n, signal);
       return;
@@ -331,7 +379,7 @@ export function createVoiceAgent(opts: VoiceAgentOptions): VoiceAgent {
       intent === 'confirm' && typeof u.commands[0]?.params.asin === 'string'
         ? u.commands[0].params.asin
         : undefined;
-    const body: RespondRequest = { session_id: u.session_id, intent, mode };
+    const body: RespondRequest = { session_id: u.session_id, intent, mode, gender: voice };
 
     // Start on Amazon straight away; a "now speaking Hindi" prompt plays meanwhile instead of holding it up.
     const started = performance.now();
@@ -344,7 +392,6 @@ export function createVoiceAgent(opts: VoiceAgentOptions): VoiceAgent {
     if (u.play_first) await playPrompt(u.play_first, u.lang, signal);
     if (signal.aborted) return;
     setState('working');
-    const stopTicks = earcons?.loop('working', TICK_MS);
     try {
       const results = await work;
       body.extension_result = intent === 'compare' ? results : results[0];
@@ -352,8 +399,6 @@ export function createVoiceAgent(opts: VoiceAgentOptions): VoiceAgent {
       if (signal.aborted) return;
       const err = e as { code?: string; message?: string };
       body.extension_error = { code: err.code ?? 'INTERNAL', reason: err.message ?? '' };
-    } finally {
-      stopTicks?.();
     }
     if (signal.aborted) return;
     emit('log', {
@@ -383,22 +428,46 @@ export function createVoiceAgent(opts: VoiceAgentOptions): VoiceAgent {
     const ctl = new AbortController();
     greeting = ctl;
     const { signal } = ctl;
-    const order = locked ? [lang] : GREETING_LANGS;
-    for (let cycle = 0; cycle < (locked ? 1 : GREETING_CYCLES) && !signal.aborted; cycle++)
+    emit('greeting', true);
+    const known = language ?? (locked ? lang : undefined);
+    const order = known ? [known] : GREETING_LANGS;
+    const gap = opts.greetingGapMs ?? 5000;
+    for (
+      let cycle = 0;
+      cycle < (known ? 1 : (opts.greetingCycles ?? GREETING_CYCLES)) && !signal.aborted;
+      cycle++
+    )
       for (const l of order) {
         if (signal.aborted) break;
         setState('speaking');
         await playPrompt('greeting', l, signal);
         if (signal.aborted) break;
         setState('listening');
-        await sleep(opts.greetingGapMs ?? 5000, signal);
+        if (gap) await sleep(gap, signal);
       }
-    if (!signal.aborted) {
+    if (!signal.aborted && opts.dormant !== false) {
       setState('speaking');
-      await playPrompt('dormant', locked ? lang : 'en', signal);
+      await playPrompt('dormant', known ?? 'en', signal);
       if (!signal.aborted) setState('listening');
     }
     if (greeting === ctl) greeting = undefined;
+    emit('greeting', false);
+  }
+
+  /** The soft tick while a turn waits (DESIGN.md "Sound"): from 1.5 s on, never over Saarathi's own voice. */
+  function thinkingTicks() {
+    let every: ReturnType<typeof setInterval> | undefined;
+    const tick = () => {
+      if ((state === 'thinking' || state === 'working') && !player.playing) earcons?.play('thinking');
+    };
+    const first = setTimeout(() => {
+      tick();
+      every = setInterval(tick, TICK_MS);
+    }, THINK_AFTER_MS);
+    return () => {
+      clearTimeout(first);
+      clearInterval(every);
+    };
   }
 
   // ─── Public ───────────────────────────────────────────────────────────────
@@ -423,6 +492,18 @@ export function createVoiceAgent(opts: VoiceAgentOptions): VoiceAgent {
       player.rate = r;
       emit('rate', player.rate);
     },
+    get voice() {
+      return voice;
+    },
+    set voice(v) {
+      voice = v;
+    },
+    get language() {
+      return language;
+    },
+    set language(l) {
+      language = l;
+    },
     on(event, cb) {
       const set = listeners.get(event) ?? new Set();
       listeners.set(event, set.add(cb));
@@ -432,7 +513,6 @@ export function createVoiceAgent(opts: VoiceAgentOptions): VoiceAgent {
     async start() {
       if (state !== 'off') return;
       setState('listening');
-      earcons?.play('ready');
       const installed = await extension.isInstalled();
       if (!installed)
         emit('status', 'The Saarathi Chrome extension was not found. Searching Amazon will not work.');
@@ -441,6 +521,9 @@ export function createVoiceAgent(opts: VoiceAgentOptions): VoiceAgent {
       } catch (e) {
         emit('status', (e as Error).message);
         earcons?.play('error');
+        emit('caption', { who: 'saarathi', text: OFFLINE_LINE.en, lang: 'en' });
+        const offline = e instanceof BackendError && e.status === 0;
+        emit('error', { kind: offline ? 'offline' : 'backend', message: (e as Error).message });
         await player.speak(OFFLINE_LINE.en, 'en');
       }
       if (opts.listener) {
@@ -463,6 +546,7 @@ export function createVoiceAgent(opts: VoiceAgentOptions): VoiceAgent {
           () => {
             emit('status', '');
             emit('listening', true);
+            earcons?.play('mic open');
           },
           () => {
             emit('listening', false);
