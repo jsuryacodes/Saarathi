@@ -30,3 +30,28 @@ export function encodeWav16(samples: Float32Array, sampleRate = SAMPLE_RATE): Bl
   }
   return new Blob([buf], { type: 'audio/wav' });
 }
+
+/**
+ * Microphone audio (usually 48 kHz) → 16 kHz for the ASR. Downsampling averages the input samples each output
+ * sample covers, which also low-passes the signal; upsampling interpolates linearly.
+ * ponytail: box filter, not windowed sinc; enough for speech ASR. Swap in a proper FIR if accuracy suffers.
+ */
+export function resample(input: Float32Array, from: number, to = SAMPLE_RATE): Float32Array {
+  if (from === to) return input;
+  const ratio = from / to;
+  const out = new Float32Array(Math.floor(input.length / ratio));
+  for (let i = 0; i < out.length; i++) {
+    const start = i * ratio;
+    if (ratio > 1) {
+      const end = Math.min(Math.ceil(start + ratio), input.length);
+      let sum = 0;
+      for (let j = Math.floor(start); j < end; j++) sum += input[j]!;
+      out[i] = sum / (end - Math.floor(start));
+    } else {
+      const j = Math.floor(start);
+      const f = start - j;
+      out[i] = input[j]! * (1 - f) + (input[j + 1] ?? input[j]!) * f;
+    }
+  }
+  return out;
+}
