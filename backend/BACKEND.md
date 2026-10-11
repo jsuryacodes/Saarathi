@@ -61,6 +61,23 @@ The sandbox MT only translates **out of** English (en→te, en→hi). So **LLM c
 - **Switching:** "change language", "Hindi", "తెలుగు", "अंग्रेज़ी" and similar short phrases switch explicitly (LLM intent `change_language`, backed by `services/lang.py:detect_switch`).
 - Typed text (`text` instead of `audio`) skips ASR; the LLM detects the language from the text.
 
+### Shopping modes (`services/modes.py`)
+
+Every website session starts by asking how the user wants to shop. More than one can be chosen:
+
+| # | Mode | For | What it changes |
+| - | ---- | --- | --------------- |
+| 1 | `voice`: voice-first support | blind, low vision | the default voice experience |
+| 2 | `motor`: easy control and hands-free shopping | hand tremors | website: hands-free listening, large tremor-safe keys |
+| 3 | `guided`: guide and easy-to-read shopping | older adults | website: 150% text, slower speech, purchase guide, summary cards; backend: `mode.ageing` (3 options, shorter sentences) and a spoken "Next step: …" after every answer |
+
+The website plays the `choose_modes` fixed prompt (the options, read out in te → hi → en) and sends `expect=modes` with every `/api/understand` until the choice is made. While it does:
+
+- **In code, no LLM:** "one and three", "1, 2", "all", "hands free", "ఒకటి మూడు", "మూడూ", "एक और तीन", "done", and Telugu/Hindi as the English model spells them ("okati moodu", "ek aur teen"). Digits count from any of the three transcripts. Utterances longer than 9 words are requests, not choices. The words heard set and lock the session language; a typed or clicked "1 and 3" doesn't.
+- **LLM fallback:** a free-form answer ("my hands shake and I am 70") gets intent `choose_modes` with `slots.modes`, only while `expect=modes` is sent.
+- **Reply:** fixed lines written in each language (`modes._LINES`), spoken with TTS and **no MT**: live, Hindi MT turned "hands-free" into "free of cost" and "by voice" into "by raising your voice". The first chunk is one word ("Okay." / "సరే." / "ठीक है।") so audio starts fast.
+- Any other request (a search, a cart question) goes through as usual; the website ends the choice with what is ticked.
+
 ### Confirmation gate (in code, not in the prompt)
 
 `add_to_cart` is **never** returned as a command straight away. The backend stores it as `session.pending` and replies with a spoken question ("Add Motorola G57, 14999 rupees, quantity 1, to your Amazon cart? Please say yes or no."). Only a following **`confirm`** intent ("yes", "అవును", "हाँ") **within 90 seconds** releases the `add_to_cart` command. "No" / "cancel" drops it, and so does any other request (the user moved on: a later "yes" must not add the old item). A second "yes" releases nothing.
@@ -146,6 +163,7 @@ The 13 `progress_*` lines narrate the extension's `task.progress` stages in the 
 | `capabilities` | string, optional                          | comma-separated intent names from the extension's `hello_ack`. Default: `EXTENSION_CAPABILITIES` |
 | `tts`          | `first` (default), `all` or `none`        | how much audio to make for a `reply` (see `/api/respond`)                             |
 | `lang`         | `te`, `hi` or `en`, optional              | the language the user chose in settings: locks the session to it (one ASR model, replies in it). Omit for automatic. Saying another language still switches. |
+| `expect`       | `modes`, optional                         | the user is choosing shopping modes (§2): "one and three" becomes intent `choose_modes` with `slots.modes`, answered in the user's language. 400 for any other value. |
 
 Response (`UnderstandResponse`):
 
@@ -452,6 +470,7 @@ Add a line for every change: date, who, what, and any contract change.
 | 2026-10-11 | voice   | **Live voice loop** (`packages/voice-client`, `apps/voice`). Backend changes the live run asked for: `GET /audio/<lang>/<key>.wav` serves `baked_audio/`; LLM retries 503/429 up to 4 times (`LLM_ATTEMPTS`), Bhashini still once; MT calls are hedged after 1.5 s and chunk 1's TTS overlaps the remaining MT (Hindi search reply 13 s → 4 s); spoken search answer is shorter ("Here are the best 5 of 19 products." and "…, 4.2 stars, 2646 reviews." per option; the display keeps the long form); CORS default adds `http://localhost:5176`; the spoken budget (numbers.py) now wins over the LLM's, min == max keeps the ceiling, and `sort` is dropped for `relevance` or `rating` + `minRating`. No request/response shape changes. 41 offline tests. |
 | 2026-10-11 | backend | Baked all 21 fixed prompts (7 × te/hi/en, 22.05 kHz mono, 2–10 s) into `backend/baked_audio/` (git-ignored; re-run `python -m scripts.bake_prompts` to regenerate). |
 | 2026-10-11 | web     | **Contract (additive):** optional `lang` form field on `/api/understand` (`te`/`hi`/`en`) locks the session to the language the user chose in the website's settings; 400 for anything else. 42 offline tests. |
+| 2026-10-11 | web     | **Shopping modes. Contract (additive):** `expect=modes` on `/api/understand`, intent `choose_modes` with `slots.modes` (`voice`/`motor`/`guided`), fixed prompt `choose_modes` (21 keys). `services/modes.py` reads the choice in code (te/hi/en words, romanised Telugu/Hindi, digits from any transcript; live fixes for an ASR stutter "ఒకకకటి" and a danda after "तीन") and replies with lines written per language via `speech.speak_native` (no MT). Guided (`mode.ageing`) answers end with a spoken "Next step: …". `bake_prompts.py` takes prompt names. Live: Telugu "ఒకటి మరియు మూడు" and Hindi "दो और तीन" chosen correctly from audio. 53 offline tests. |
 | 2026-10-11 | web     | **Contract (additive):** 13 `progress_*` fixed prompts (20 keys in all) so the website narrates the extension's progress stages in Telugu, Hindi or English from pre-recorded audio instead of the extension's English-only messages. Re-run `python -m scripts.bake_prompts` to record them. `bake_prompts.py` checks every WAV with ASR and re-makes it when the shared sandbox returned someone else's audio (§6). 43 offline tests. |
 
 ## 10. Known gaps and things to verify
