@@ -87,4 +87,11 @@ Prices, counts and products are live Amazon.in data and will differ from the quo
 
 ## Status
 
-All milestones from [`docs/BUILD_PLAN.md`](docs/BUILD_PLAN.md) §9 are done (PRs #0–#8). The voice backend (`backend/`: Bhashini ASR/MT/TTS/OCR in Telugu, Hindi and English, NVIDIA Nemotron for understanding and answers) is built and tested offline; see [`backend/README.md`](backend/README.md), [`backend/BACKEND.md`](backend/BACKEND.md) and the plan in [`backend/docs/EXECUTION_PLAN.md`](backend/docs/EXECUTION_PLAN.md). Next: the teammate's website in `apps/web` on top of `@saarathi/extension-client` and the backend.
+Detailed status, remaining tasks and known limitations: **[`backend/docs/EXECUTION_PLAN.md` → Status report](backend/docs/EXECUTION_PLAN.md#status-report-11-oct-2026-0530-ist)**.
+
+- Extension milestones from [`docs/BUILD_PLAN.md`](docs/BUILD_PLAN.md) §9: done (PRs #0–#8).
+- Voice backend (`backend/`, PR #9): Bhashini ASR/MT/TTS in Telugu, Hindi and English, NVIDIA Nemotron; live-checked.
+- Live voice loop (`packages/voice-client`, `apps/voice` on :5176, PR #10): works end to end with typed requests and a microphone clip.
+- Website (`apps/web`, teammate, PRs #11–#12): design and shell; voice and extension wiring next.
+- Reviews, alternatives, Nemotron 3 Super for text, push to talk: built and live-checked on branch `ext/09-reviews-similar`, not merged yet.
+- Not done yet: a person speaking to it in all three languages, the NVDA pass, and the final report, video and slides.

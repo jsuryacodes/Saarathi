@@ -260,8 +260,8 @@ The backend emits commands in **exactly** the shape `packages/protocol` accepts.
 | ----------------- | ------------------- | ----------------------------------------------------------------------- | ------------------------------ |
 | search            | `commands`          | `search_product {query, minPrice?, maxPrice?, minRating?, brand?, sort?}` | ✅ exists, names aligned       |
 | product_details   | `commands`          | `get_product_details {asin}`                                            | ✅ exists                      |
-| reviews           | `commands`          | `get_reviews {asin}`                                                    | ✅ extension PR #11; an older extension without it in `capabilities` gets "I cannot read reviews yet" |
-| similar           | `commands`          | `get_similar {asin}`                                                    | ✅ extension PR #11; the result's `data.base` is used as the base product |
+| reviews           | `commands`          | `get_reviews {asin}`                                                    | ✅ extension branch `ext/09-reviews-similar` (not merged yet); an older extension without it in `capabilities` gets "I cannot read reviews yet" |
+| similar           | `commands`          | `get_similar {asin}`                                                    | ✅ extension branch `ext/09-reviews-similar` (not merged yet); the result's `data.base` is used as the base product |
 | compare           | `commands` (2–3×)   | `get_product_details {asin}`                                            | ✅                             |
 | add_to_cart       | `reply` (question)  | none yet: held by the gate                                              | n/a                            |
 | confirm           | `commands`          | `add_to_cart {asin, quantity?}`                                         | ✅ exists                      |
@@ -455,18 +455,22 @@ Add a line for every change: date, who, what, and any contract change.
 | 2026-10-11 | voice   | **Live voice loop** (`packages/voice-client`, `apps/voice`). Backend changes the live run asked for: `GET /audio/<lang>/<key>.wav` serves `baked_audio/`; LLM retries 503/429 up to 4 times (`LLM_ATTEMPTS`), Bhashini still once; MT calls are hedged after 1.5 s and chunk 1's TTS overlaps the remaining MT (Hindi search reply 13 s → 4 s); spoken search answer is shorter ("Here are the best 5 of 19 products." and "…, 4.2 stars, 2646 reviews." per option; the display keeps the long form); CORS default adds `http://localhost:5176`; the spoken budget (numbers.py) now wins over the LLM's, min == max keeps the ceiling, and `sort` is dropped for `relevance` or `rating` + `minRating`. No request/response shape changes. 41 offline tests. |
 | 2026-10-11 | ext     | **Reviews and similar** switched on: default `EXTENSION_CAPABILITIES` adds `get_reviews,get_similar`; `similar` uses the result's `data.base` when no product was read out yet; `REVIEWS_SYSTEM` now explains the `aspects` counts ("828 of 1,122 positive") and to trust them over single reviews. No request/response shape changes. 44 offline tests. |
 | 2026-10-11 | ext     | `llm_understand`: 20 s deadline, no retry on timeout, hedged after 8 s (a hung call had held a turn for 120 s); `hedged()` moved to `clients/http.py`; `http.post(retry_timeouts=)`, `llm.chat(…, timeout=)`. 46 offline tests. |
+| 2026-10-11 | docs    | Status report at 05:30 IST in `docs/EXECUTION_PLAN.md` (achieved, remaining tasks, known limitations); §10 updated (new gaps: MT waits for every sentence, Hindi MT brand names, image endpoint unused); corrected the PR reference for reviews/similar (a branch, not PR #11). No code changes. |
 | 2026-10-11 | ext     | **Text model chain:** `NVIDIA_TEXT_MODEL` (default `nvidia/nemotron-3-super-120b-a12b`, ~1 s) first, `NVIDIA_MODEL` (omni) for images and as the fallback; understanding hedges across the two after 4 s; log lines name the model that answered; `/health` adds `llm_text_model`. `UNDERSTAND_SYSTEM` returns `chosen` (a transcript key) and code fills `chosen_transcript`. No request/response shape changes. 48 offline tests. |
 | 2026-10-11 | backend | Baked all 21 fixed prompts (7 × te/hi/en, 22.05 kHz mono, 2–10 s) into `backend/baked_audio/` (git-ignored; re-run `python -m scripts.bake_prompts` to regenerate). |
 
 ## 10. Known gaps and things to verify
 
-- [x] Live check with real keys: all OK (2026-10-11). Still to do: a real microphone clip in each language (the check used TTS audio as input).
+- [x] Live check with real keys: all OK (2026-10-11). A real microphone clip (push to talk, room sound) reached the Hindi ASR live. Still to do: a person speaking a request in each language.
 - [ ] OCR: not checked live yet (`python -m scripts.smoke_live --image label.png`).
 - [x] One shared `BHASHINI_ACCESS_TOKEN` works for every model tried (MT, TTS, ASR).
 - [x] Sandbox field names confirmed for ASR, MT and TTS. TTS `gender: "female"` works; `"male"` not tried.
-- [x] NVIDIA tuned: thinking off is the only usable setting (§3). Remaining: LLM replies (product, reviews, compare) still take ~10 s; the free endpoint sometimes returns 503 when busy.
+- [x] NVIDIA tuned: thinking off is the only usable setting (§3). Nemotron 3 Super for text: understanding 1–2 s, review summary 1.6 s live; the omni model hung for minutes on 2026-10-11 and is now only the fallback (and vision). 503 bursts are retried.
 - [ ] Telugu TTS is the slowest step (2–10 s per chunk). Ideas: shorter sentences, fewer options per turn (`mode.ageing` gives 3), cache repeated phrases.
 - [ ] Get a native speaker to proof-read the Telugu and Hindi lines in `fixed_prompts.py`.
 - [ ] Check whether the Telugu and Hindi TTS read digits ("1299") well. If not, spell numbers out before MT.
-- [x] Extension `get_reviews` / `get_similar` shipped (PR #11): shapes in `packages/protocol` (`ReviewsResult`, `SimilarResult`), default `EXTENSION_CAPABILITIES` includes them.
-- [ ] Sessions are in memory: restarting the server forgets them. That's fine for the demo.
+- [x] Extension `get_reviews` / `get_similar` built and live-checked on branch `ext/09-reviews-similar` (not merged yet): shapes in `packages/protocol` (`ReviewsResult`, `SimilarResult`), default `EXTENSION_CAPABILITIES` includes them.
+- [ ] Sessions are in memory: restarting the server forgets them. The voice client opens a new session by itself (seen live); the language lock and last results are lost.
+- [ ] `/api/respond` returns only after every sentence is translated: with a congested MT (two sentences took 13 s each live, even hedged) the first word comes late. Next: return chunk 1 first.
+- [ ] Hindi MT transliterates brand and model names ("iQOO Z10 Lite" became "iquo z10 lit"). Next: keep them out of MT.
+- [ ] `/api/analyze/image` is not called by any client yet (the extension returns no image URLs).
