@@ -1,6 +1,14 @@
 import { useEffect, useRef, type CSSProperties } from 'react';
 import type { Settings } from '../settings';
-import { SPEC, trackFor, workingWord, type AppState, type Handoff, type Phase } from '../state/machine';
+import {
+  SPEC,
+  trackFor,
+  workingWord,
+  type AppState,
+  type Handoff,
+  type Lang,
+  type Phase,
+} from '../state/machine';
 import type { Actions } from '../voice/controller';
 
 /** Phases where the caption is the last thing said, shown dimmed until a new line arrives. */
@@ -30,11 +38,12 @@ export function Now({ state, settings, act }: { state: AppState; settings: Setti
   const who =
     c?.who === 'user'
       ? 'You said'
-      : c?.who === 'asks'
+      : phase === 'confirming'
         ? 'Saarathi asks'
         : prev
           ? 'Saarathi said'
           : 'Saarathi';
+  const working = phase === 'working' && state.progress;
   return (
     <section className="now" aria-labelledby="h-now">
       <h2 id="h-now" className="vh">
@@ -79,10 +88,10 @@ export function Now({ state, settings, act }: { state: AppState; settings: Setti
             </div>
           </dl>
           <div className="yn" ref={yesNo}>
-            <button className="key" type="button" aria-keyshortcuts="Y" onClick={() => act.say('yes')}>
+            <button className="key" type="button" aria-keyshortcuts="Y Alt+Y" onClick={() => act.say('yes')}>
               Yes, add it <kbd aria-hidden="true">Y</kbd>
             </button>
-            <button className="key" type="button" aria-keyshortcuts="N" onClick={() => act.say('no')}>
+            <button className="key" type="button" aria-keyshortcuts="N Alt+N" onClick={() => act.say('no')}>
               No <kbd aria-hidden="true">N</kbd>
             </button>
           </div>
@@ -120,8 +129,10 @@ export function Now({ state, settings, act }: { state: AppState; settings: Setti
       <div className="control">
         <TalkKey
           phase={phase}
-          sub={phase === 'working' ? (state.progress?.message ?? '') : SPEC[phase].sub}
-          word={phase === 'working' ? workingWord(state.progress?.stage) : SPEC[phase].key}
+          // While working: the line Saarathi speaks for the extension's progress, in the user's language.
+          sub={working ? working.message : SPEC[phase].sub}
+          subLang={working ? working.lang : 'en'}
+          word={phase === 'working' ? workingWord(state.progress?.command) : SPEC[phase].key}
           act={act}
         />
         <div className="meter" aria-hidden="true">
@@ -129,7 +140,7 @@ export function Now({ state, settings, act }: { state: AppState; settings: Setti
         </div>
         {state.progress && (
           <ol className="stages" aria-label="Progress on Amazon">
-            {trackFor(state.progress.stage).map((s) => (
+            {trackFor(state.progress).map((s) => (
               <li
                 key={s.label}
                 data-done={s.status === 'done'}
@@ -152,7 +163,7 @@ const TAP_MS = 300;
  * Push to talk: hold Space and let go to send, or tap Space (or click, or Enter) once to start and again to send.
  * The key has focus on load, so a screen-reader user's Space reaches it.
  */
-function TalkKey(props: { phase: Phase; word: string; sub: string; act: Actions }) {
+function TalkKey(props: { phase: Phase; word: string; sub: string; subLang: Lang; act: Actions }) {
   const { phase, act } = props;
   const spaceUp = useRef(false);
   const downAt = useRef(0);
@@ -191,7 +202,7 @@ function TalkKey(props: { phase: Phase; word: string; sub: string; act: Actions 
     >
       <span className="talk-state">{props.word}</span>
       {props.sub && (
-        <span className="talk-sub" id="talk-sub">
+        <span className="talk-sub" id="talk-sub" lang={props.subLang}>
           {props.sub}
         </span>
       )}

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { NeedsUserPayload, SaarathiClient, TaskResultPayload } from '@saarathi/extension-client';
-import { createVoiceAgent } from './agent';
+import { createVoiceAgent, progressPrompt, type AgentEvents } from './agent';
 import { BackendError, type BackendApi, type Chunk, type Reply, type UnderstandResponse } from './api';
 import type { Earcon, Earcons } from './earcons';
 import type { Player } from './player';
@@ -76,9 +76,12 @@ function fakePlayer(): Player & { played: string[] } {
 
 type Script = (t: {
   needsUser(q: Partial<NeedsUserPayload>): void;
+  progress(stage: string, message: string): void;
+  /** Resolves with the page's answer to a question. */
+  answer(): Promise<unknown>;
   resolve(r: Partial<TaskResultPayload>): void;
   reject(e: { code: string; message: string }): void;
-}) => void;
+}) => void | Promise<void>;
 
 function fakeExtension(script: Record<string, Script>) {
   const started: { name: string; params: unknown }[] = [];
@@ -98,9 +101,12 @@ function fakeExtension(script: Record<string, Script>) {
       let reject!: (e: unknown) => void;
       const done = new Promise((res, rej) => ((resolve = res), (reject = rej)));
       done.catch(() => {});
+      let answered: (a: unknown) => void = () => {};
       queueMicrotask(() =>
         script[name]?.({
           needsUser: (q) => handlers.needs_user?.forEach((h) => h({ requestId: 'r1', prompt: '?', ...q })),
+          progress: (stage, message) => handlers.progress?.forEach((h) => h({ stage, message })),
+          answer: () => new Promise((r) => (answered = r)),
           resolve: (r) => resolve({ status: 'ok', intent: name, summary: '', data: {}, ...r }),
           reject: (e) => reject(Object.assign(new Error(e.message), { code: e.code })),
         }),
@@ -109,7 +115,7 @@ function fakeExtension(script: Record<string, Script>) {
         id: `t${started.length}`,
         done,
         on: (ev: string, cb: (e: unknown) => void) => ((handlers[ev] ??= []).push(cb), () => {}),
-        respond: (_id: string, a: unknown) => void responses.push(a),
+        respond: (_id: string, a: unknown) => (responses.push(a), answered(a)),
         cancel: () => {
           cancelled.push(name);
           reject(Object.assign(new Error('Stopped.'), { code: 'CANCELLED' }));
@@ -130,7 +136,12 @@ const setup = (api: BackendApi, script: Record<string, Script> = {}) => {
   const earcons = fakeEarcons();
   const x = fakeExtension(script);
   const agent = createVoiceAgent({ api, extension: x.ext, player, earcons, greeting: false });
-  return { agent, player, earcons, ...x };
+  const seen = <E extends keyof AgentEvents>(event: E) => {
+    const all: AgentEvents[E][] = [];
+    agent.on(event, (e) => void all.push(e));
+    return all;
+  };
+  return { agent, player, earcons, seen, ...x };
 };
 
 describe('voice agent turn loop', () => {
@@ -171,36 +182,209 @@ describe('voice agent turn loop', () => {
     expect(responses).toEqual([{ confirmed: true }]);
   });
 
-  it('declines a cart question for any other product', async () => {
+  it('asks the user about a cart question for any other product, and adds it only on their yes', async () => {
     const api = fakeApi({
-      understand: vi.fn(async () =>
-        withIntent('confirm', [{ name: 'add_to_cart', params: { asin: 'B0AAAAAAAA' } }]),
-      ),
+      understand: vi
+        .fn()
+        .mockResolvedValueOnce(
+          withIntent('confirm', [{ name: 'add_to_cart', params: { asin: 'B0AAAAAAAA' } }]),
+        )
+        .mockResolvedValueOnce(withIntent('confirm', [])),
     });
-    const { agent, responses } = setup(api, {
-      add_to_cart: (t) => {
-        t.needsUser({ kind: 'confirm_action', details: { asin: 'B0BBBBBBBB' } });
+    const { agent, responses, cancelled, seen } = setup(api, {
+      add_to_cart: async (t) => {
+        t.needsUser({
+          kind: 'confirm_action',
+          prompt: 'Add Moto G, ₹9,999?',
+          details: { asin: 'B0BBBBBBBB' },
+        });
+        await t.answer();
         t.resolve({});
       },
     });
-    await agent.sendText('yes');
-    expect(responses).toEqual([{ confirmed: false }]);
+    const questions = seen('question');
+    const turn = agent.sendText('yes');
+    await vi.waitFor(() => expect(questions).toHaveLength(1));
+    expect(agent.state).toBe('working');
+    expect(api.speak).toHaveBeenCalledWith(
+      expect.objectContaining({ text_en: 'Add Moto G, ₹9,999?' }),
+      expect.anything(),
+    );
+    await agent.sendText('yes'); // the answer: understood, but the turn waiting on Amazon carries on
+    await turn;
+    expect(responses).toEqual([{ confirmed: true }]);
+    expect(questions).toEqual([expect.objectContaining({ kind: 'confirm_action' }), null]);
+    expect(cancelled).toEqual([]);
+    expect(api.respond).toHaveBeenCalledTimes(1);
   });
 
-  it('declines a cart question that was not released by a spoken yes', async () => {
+  it('takes anything but a yes to that question as a no', async () => {
     const api = fakeApi({
+      understand: vi
+        .fn()
+        .mockResolvedValueOnce(
+          withIntent('search', [{ name: 'add_to_cart', params: { asin: 'B0AAAAAAAA' } }]),
+        )
+        .mockResolvedValueOnce(withIntent('search', [{ name: 'search_product', params: { query: 'tv' } }])),
+    });
+    const { agent, responses, started, seen } = setup(api, {
+      add_to_cart: async (t) => {
+        // Not released by a spoken yes this turn: never answered for the user.
+        t.needsUser({ kind: 'confirm_action', details: { asin: 'B0AAAAAAAA' } });
+        await t.answer();
+        t.reject({ code: 'USER_DECLINED', message: 'Okay.' });
+      },
+    });
+    const questions = seen('question');
+    const turn = agent.sendText('add it');
+    await vi.waitFor(() => expect(questions).toHaveLength(1));
+    await agent.sendText('show me tvs');
+    await turn;
+    expect(responses).toEqual([{ confirmed: false }]);
+    expect(started.map((s) => s.name)).toEqual(['add_to_cart']);
+  });
+
+  it('hands sign-in to the user, keeps the task through push to talk, and carries on', async () => {
+    const api = fakeApi({
+      prompts: vi.fn(async () => ({ progress_resumed: { en: 'Thanks. Carrying on.' } }) as never),
       understand: vi.fn(async () =>
-        withIntent('search', [{ name: 'add_to_cart', params: { asin: 'B0AAAAAAAA' } }]),
+        withIntent('search', [{ name: 'search_product', params: { query: 'tv' } }]),
       ),
     });
-    const { agent, responses } = setup(api, {
-      add_to_cart: (t) => {
-        t.needsUser({ kind: 'confirm_action', details: { asin: 'B0AAAAAAAA' } });
+    let signedIn!: () => void;
+    const { agent, player, cancelled, earcons, seen } = setup(api, {
+      search_product: async (t) => {
+        t.needsUser({ kind: 'login_required', prompt: 'Amazon wants you to sign in.' });
+        await new Promise<void>((r) => (signedIn = r));
+        t.progress('searching', 'Thanks. Searching Amazon for tv again.');
         t.resolve({});
       },
     });
-    await agent.sendText('add it');
-    expect(responses).toEqual([{ confirmed: false }]);
+    const questions = seen('question');
+    await agent.start();
+    const turn = agent.sendText('tv');
+    await vi.waitFor(() => expect(questions).toHaveLength(1));
+    expect(player.played).toContain('http://b/audio/en/signin_needed.wav');
+    expect(earcons.heard).toContain('confirm');
+    agent.hush(); // Space pressed: quiet, but the sign-in wait goes on
+    expect(cancelled).toEqual([]);
+    signedIn();
+    await turn;
+    expect(questions).toEqual([expect.objectContaining({ kind: 'login_required' }), null]);
+    expect(player.played).toContain('http://b/audio/en/progress_resumed.wav');
+  });
+
+  it('speaks progress in the session language from the pre-recorded lines', async () => {
+    const api = fakeApi({
+      prompts: vi.fn(async () => ({ progress_searching: { te: 'అమెజాన్‌లో వెతుకుతున్నాను.' } }) as never),
+      understand: vi.fn(async () => ({
+        ...withIntent('search', [{ name: 'search_product', params: { query: 'tv' } }]),
+        lang: 'te' as const,
+      })),
+    });
+    const { agent, player, seen } = setup(api, {
+      search_product: (t) => {
+        t.progress('searching', 'Searching Amazon for tv.');
+        t.progress('reading_results', 'Reading 16 results.'); // no Telugu line in this backend: English
+        t.resolve({});
+      },
+    });
+    const progress = seen('progress');
+    await agent.start();
+    await agent.sendText('tv');
+    expect(progress).toEqual([
+      expect.objectContaining({
+        stage: 'searching',
+        command: 'search_product',
+        text: 'అమెజాన్‌లో వెతుకుతున్నాను.',
+        lang: 'te',
+      }),
+      expect.objectContaining({ stage: 'reading_results', text: 'Reading 16 results.', lang: 'en' }),
+    ]);
+    expect(player.played.slice(0, 2)).toEqual([
+      'http://b/audio/te/progress_searching.wav',
+      'speak:Reading 16 results.',
+    ]);
+  });
+
+  it('holds progress back while a first prompt plays, then speaks only the newest', async () => {
+    const api = fakeApi({
+      prompts: vi.fn(async () => ({ progress_searching: { en: 'Searching Amazon.' } }) as never),
+      understand: vi.fn(async () => ({
+        ...withIntent('search', [{ name: 'search_product', params: { query: 'tv' } }]),
+        play_first: 'lang_confirm' as const,
+      })),
+    });
+    let promptDone!: () => void;
+    const { agent, player } = setup(api, {
+      search_product: async (t) => {
+        t.progress('opening_site', 'Opening Amazon.');
+        t.progress('searching', 'Searching Amazon for tv.');
+        promptDone();
+        await Promise.resolve();
+        t.resolve({});
+      },
+    });
+    vi.mocked(player.playUrl).mockImplementationOnce(
+      (url) => new Promise((r) => ((promptDone = () => r()), player.played.push(url))),
+    );
+    await agent.start();
+    await agent.sendText('tv');
+    expect(player.played.slice(0, 2)).toEqual([
+      'http://b/audio/en/lang_confirm.wav',
+      'http://b/audio/en/progress_searching.wav',
+    ]);
+  });
+
+  it('reports what the extension returned, or its error with the error earcon', async () => {
+    const api = fakeApi({
+      understand: vi.fn(async () =>
+        withIntent('search', [{ name: 'search_product', params: { query: 'tv' } }]),
+      ),
+    });
+    let fail = false;
+    const { agent, earcons, seen } = setup(api, {
+      search_product: (t) =>
+        fail ? t.reject({ code: 'NAVIGATION_FAILED', message: 'No.' }) : t.resolve({ summary: 'Found 3.' }),
+    });
+    const ext = seen('extension');
+    await agent.sendText('tv');
+    fail = true;
+    await agent.sendText('tv');
+    expect(ext).toEqual([
+      { results: [expect.objectContaining({ summary: 'Found 3.' })] },
+      { error: { code: 'NAVIGATION_FAILED', reason: 'No.' } },
+    ]);
+    expect(earcons.heard.filter((e) => e === 'error')).toHaveLength(1);
+  });
+
+  it('says a line when nothing else is going on, and not over a turn', async () => {
+    const api = fakeApi();
+    const { agent } = setup(api);
+    await agent.start();
+    await agent.say('Please reload the page.');
+    expect(api.speak).toHaveBeenCalledWith(
+      expect.objectContaining({ text_en: 'Please reload the page.' }),
+      expect.anything(),
+    );
+    const turn = agent.sendText('hi');
+    await agent.say('Not now.');
+    await turn;
+    expect(api.speak).toHaveBeenCalledTimes(1);
+    expect(agent.state).toBe('listening');
+  });
+
+  it('picks the pre-recorded line for each progress message', () => {
+    expect(
+      progressPrompt('search_product', { stage: 'searching', message: 'Searching Amazon for tv.' }),
+    ).toBe('progress_searching');
+    expect(progressPrompt('get_cart', { stage: 'opening_site', message: 'Opening your Amazon cart.' })).toBe(
+      'progress_opening_cart',
+    );
+    expect(progressPrompt('add_to_cart', { stage: 'adding_to_cart', message: 'Still working on it.' })).toBe(
+      'progress_still_working',
+    );
+    expect(progressPrompt('search_product', { stage: 'done', message: 'Done.' })).toBeUndefined();
   });
 
   it('sends extension errors to /api/respond so the backend can speak them', async () => {

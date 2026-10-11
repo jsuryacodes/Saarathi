@@ -13,7 +13,21 @@ export type FixedPromptKey =
   | 'confirm_cart'
   | 'connection_slow'
   | 'dormant'
-  | 'signin_needed';
+  | 'signin_needed'
+  // The extension's progress, by stage (BACKEND.md §4).
+  | 'progress_opening_site'
+  | 'progress_opening_cart'
+  | 'progress_searching'
+  | 'progress_reading_results'
+  | 'progress_reading_cart'
+  | 'progress_reading_more'
+  | 'progress_ranking'
+  | 'progress_opening_product'
+  | 'progress_reading_details'
+  | 'progress_adding'
+  | 'progress_verifying'
+  | 'progress_still_working'
+  | 'progress_resumed';
 export type BackendIntent =
   | 'search'
   | 'product_details'

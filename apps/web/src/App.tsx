@@ -100,17 +100,30 @@ export function App() {
     root.style.setProperty('--text-scale', String(textScale(settings)));
   }, [theme, settings]);
 
-  // Esc stops everything from anywhere; any key skips the greeting (the full shortcut set arrives with W5).
+  // Esc stops everything from anywhere; any key skips the greeting; Y / N answer the cart question, outside the text
+  // box or with Alt from anywhere (screen readers take plain letters in browse mode). The rest arrives with W5.
   const greeting = state.phase === 'greeting';
+  const confirming = state.phase === 'confirming';
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (dialog.current?.open || e.code === 'Space') return; // Space belongs to the talk key
+      const yesNo = e.code === 'KeyY' || e.code === 'KeyN';
+      if (
+        confirming &&
+        yesNo &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        (e.altKey || !(e.target instanceof HTMLInputElement))
+      ) {
+        e.preventDefault();
+        return act.say(e.code === 'KeyY' ? 'yes' : 'no');
+      }
       if (e.key === 'Escape' || (greeting && !['Tab', 'Shift', 'Alt', 'Control', 'Meta'].includes(e.key)))
         act.stop();
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [act, greeting]);
+  }, [act, greeting, confirming]);
 
   const started = state.phase !== 'start';
   const announce = SPEC[state.phase].announce + (state.problem ? `: ${state.problem.title}` : '');

@@ -1,3 +1,4 @@
+import type { Item, StatusPayload } from '@saarathi/extension-client';
 import type {
   AgentEvents,
   AgentState,
@@ -9,7 +10,15 @@ import type {
 import { describe, expect, it, vi } from 'vitest';
 import { DEFAULTS, type Settings } from '../settings';
 import type { Event } from '../state/machine';
-import { MIC, OFFLINE, connectVoice, stepLabel } from './controller';
+import {
+  EXTENSION_MISSING,
+  EXTENSION_UPDATED,
+  MIC,
+  OFFLINE,
+  TASK_PROBLEMS,
+  connectVoice,
+  stepLabel,
+} from './controller';
 
 function fakeAgent() {
   const handlers = new Map<string, Set<(e: never) => void>>();
@@ -34,6 +43,8 @@ function fakeAgent() {
     },
     start: vi.fn(async () => {}),
     stop: vi.fn(),
+    hush: vi.fn(),
+    say: vi.fn(async () => {}),
     setListening: vi.fn(async () => {}),
     sendText: vi.fn(async () => {}),
     sendAudio: vi.fn(async () => {}),
@@ -47,7 +58,7 @@ function fakeAgent() {
   return { agent: agent as unknown as VoiceAgent & typeof agent, emit };
 }
 
-function setup({ clip = new Blob(['RIFF']) as Blob | null, mic = true } = {}) {
+function setup({ clip = new Blob(['RIFF']) as Blob | null, mic = true, installed = true } = {}) {
   const { agent, emit } = fakeAgent();
   const ptt = {
     ready: true,
@@ -59,7 +70,11 @@ function setup({ clip = new Blob(['RIFF']) as Blob | null, mic = true } = {}) {
   } satisfies PushToTalk;
   const heard: Earcon[] = [];
   const earcons = { volume: 1, enabled: true, play: (e: Earcon) => void heard.push(e) };
-  const extension = { isInstalled: vi.fn(async () => true), onStatus: vi.fn(() => () => {}) };
+  let status: (s: StatusPayload) => void = () => {};
+  const extension = {
+    isInstalled: vi.fn(async () => installed),
+    onStatus: vi.fn((cb: (s: StatusPayload) => void) => ((status = cb), () => {})),
+  };
   const events: Event[] = [];
   const saved: Partial<Settings>[] = [];
   const voice = connectVoice({
@@ -71,7 +86,8 @@ function setup({ clip = new Blob(['RIFF']) as Blob | null, mic = true } = {}) {
     onSettings: (p) => saved.push(p),
   });
   const types = () => events.map((e) => e.type);
-  return { voice, agent, emit, ptt, heard, events, types, saved, extension };
+  const setStatus = (connected: boolean) => status({ connected, busy: false, agentTabOpen: false });
+  return { voice, agent, emit, ptt, heard, events, types, saved, extension, setStatus };
 }
 
 const understood = (u: Partial<UnderstandResponse>): UnderstandResponse => ({
@@ -89,14 +105,37 @@ const understood = (u: Partial<UnderstandResponse>): UnderstandResponse => ({
   log: [],
   ...u,
 });
-const intent = (name: string, transcript = 'పదిహేను వేల లోపు ఫోన్ చూపించు') => ({
+const intent = (name: string, transcript = 'పదిహేను వేల లోపు ఫోన్ చూపించు', slots = {}) => ({
   detected_lang: 'te' as const,
   lang_confidence: 0.9,
   chosen_transcript: transcript,
   normalized_query_en: 'show phones under 15000',
   intent: name as never,
-  slots: {},
+  slots,
 });
+const item = (rank: number, asin: string, spokenTitle: string, price: string): Item => ({
+  asin,
+  rank,
+  title: spokenTitle,
+  spokenTitle,
+  price: { amount: 0, currency: 'INR', display: price },
+  isSponsored: false,
+  url: `https://www.amazon.in/dp/${asin}`,
+  score: 0.9,
+  reasons: [],
+});
+const ITEMS = [
+  item(1, 'B0AAAAAAAA', 'Redmi 13 5G', '₹13,999'),
+  item(2, 'B0BBBBBBBB', 'Motorola G57 Power 5G', '₹14,999'),
+  item(3, 'B0CCCCCCCC', 'Samsung M15', '₹12,499'),
+];
+const searchResult = {
+  status: 'ok' as const,
+  intent: 'search_product' as const,
+  summary: '',
+  data: { query: 'phone', filters: {}, totalSeen: 19, totalAfterFilter: 16, pagesRead: 1, items: ITEMS },
+};
+const link = (i: Item) => ({ href: i.url, label: i.title });
 
 describe('voice controller', () => {
   it('starts the session, asks for the microphone and reports the extension', async () => {
@@ -132,7 +171,7 @@ describe('voice controller', () => {
   it('runs a spoken turn: record, send, heard, captions, reply done', () => {
     const { voice, agent, emit, ptt, heard, events, types } = setup();
     voice.talkDown();
-    expect(agent.stop).toHaveBeenCalled();
+    expect(agent.hush).toHaveBeenCalled();
     expect(ptt.begin).toHaveBeenCalled();
     expect(heard).toEqual(['mic open']);
     voice.talkUp();
@@ -193,6 +232,7 @@ describe('voice controller', () => {
     voice.talkDown();
     voice.talkUp();
     expect(agent.sendAudio).not.toHaveBeenCalled();
+    expect(agent.stop).toHaveBeenCalled();
     expect(heard).toEqual(['mic open', 'mic closed']);
     expect(types()).toEqual(['TALK_DOWN', 'TALK_UP', 'STOP']);
   });
@@ -258,6 +298,124 @@ describe('voice controller', () => {
         results: { kind: 'bullets', heading: 'Your cart', bullets: ['Redmi 13 5G'], links: [] },
       },
     ]);
+  });
+
+  it('shows the extension’s progress with the line spoken for it', () => {
+    const { emit, events } = setup();
+    emit('progress', {
+      stage: 'searching',
+      message: 'Searching Amazon for phone.',
+      command: 'search_product',
+      text: 'అమెజాన్‌లో వెతుకుతున్నాను.',
+      lang: 'te',
+    });
+    expect(events).toEqual([
+      {
+        type: 'PROGRESS',
+        command: 'search_product',
+        stage: 'searching',
+        message: 'అమెజాన్‌లో వెతుకుతున్నాను.',
+        lang: 'te',
+      },
+    ]);
+  });
+
+  it('lists the extension’s items, the ones and in the order the backend chose', () => {
+    const { emit, events } = setup();
+    emit('understood', understood({ understanding: intent('search') }));
+    emit('extension', { results: [searchResult] });
+    emit('display', {
+      heading: 'Phones under 15000',
+      bullets: ['…', '…'],
+      links: [link(ITEMS[1]!), link(ITEMS[0]!)],
+    });
+    expect(events.at(-1)).toEqual({
+      type: 'RESULTS',
+      results: { kind: 'list', heading: 'Phones under 15000', items: [ITEMS[1], ITEMS[0]] },
+    });
+  });
+
+  it('shows the item, price and quantity while the backend asks before adding to the cart', () => {
+    const { emit, events, types } = setup();
+    emit('understood', understood({ understanding: intent('search') }));
+    emit('extension', { results: [searchResult] });
+    const question = {
+      lang: 'te' as const,
+      chunks: [{} as never],
+      display: { bullets: [], links: [] },
+      degraded: [],
+      log: [],
+    };
+    emit(
+      'understood',
+      understood({
+        understanding: intent('add_to_cart', 'రెండోది కార్ట్‌లో వేయి', { item_ref: 2, quantity: 2 }),
+        reply: question,
+      }),
+    );
+    expect(events.at(-1)).toEqual({
+      type: 'ASK_CONFIRM',
+      confirm: { title: 'Motorola G57 Power 5G', price: '₹14,999', quantity: 2 },
+    });
+    // Nothing to show when the backend couldn't find the item either (it asks "which product?").
+    emit(
+      'understood',
+      understood({ understanding: intent('add_to_cart', 'x', { item_ref: 9 }), reply: question }),
+    );
+    expect(types().filter((t) => t === 'ASK_CONFIRM')).toHaveLength(1);
+  });
+
+  it('passes Amazon’s questions on: its own cart question, sign-in, and when it carries on', () => {
+    const { emit, events } = setup();
+    emit('extension', { results: [searchResult] });
+    const q = { requestId: 'r1', prompt: 'Add?', timeoutMs: 60000 };
+    emit('question', {
+      ...q,
+      kind: 'confirm_action',
+      details: { asin: 'B0CCCCCCCC', title: 'Samsung Galaxy M15 5G Prime Edition (Blue, 6GB)', quantity: 1 },
+    });
+    emit('question', { ...q, kind: 'login_required', prompt: 'Amazon wants you to sign in.' });
+    emit('question', null);
+    expect(events).toEqual([
+      { type: 'ASK_CONFIRM', confirm: { title: 'Samsung M15', price: '₹12,499', quantity: 1 } },
+      { type: 'HANDOFF', handoff: { kind: 'login_required', prompt: 'Amazon wants you to sign in.' } },
+      { type: 'HANDOFF_CLEARED' },
+    ]);
+  });
+
+  it('shows an extension problem once Saarathi has said it; answers are not problems', () => {
+    const { emit, events } = setup();
+    const turn = (code: string) => {
+      emit('understood', understood({ understanding: intent('search') }));
+      emit('state', 'working');
+      emit('extension', { error: { code, reason: '' } });
+      emit('state', 'speaking');
+      emit('caption', { who: 'saarathi', text: 'Sorry.', lang: 'en' });
+      emit('state', 'listening');
+    };
+    turn('NAVIGATION_FAILED');
+    expect(events.slice(-2).map((e) => e.type)).toEqual(['REPLY_DONE', 'FAIL']);
+    expect(events.at(-1)).toEqual({ type: 'FAIL', problem: TASK_PROBLEMS.NAVIGATION_FAILED });
+    turn('USER_DECLINED');
+    expect(events.at(-1)?.type).toBe('REPLY_DONE');
+  });
+
+  it('says and shows a missing or outdated extension after the greeting, once', async () => {
+    const { voice, emit, events, agent, setStatus } = setup({ installed: false });
+    await voice.start();
+    await Promise.resolve();
+    expect(events).not.toContainEqual(expect.objectContaining({ type: 'FAIL' }));
+    emit('greeting', true);
+    emit('greeting', false);
+    expect(events).toContainEqual({ type: 'FAIL', problem: EXTENSION_MISSING });
+    expect(agent.say).toHaveBeenCalledWith(expect.stringContaining('install'));
+    setStatus(false);
+    setStatus(false);
+    expect(events.filter((e) => e.type === 'FAIL')).toEqual([
+      { type: 'FAIL', problem: EXTENSION_MISSING },
+      { type: 'FAIL', problem: EXTENSION_UPDATED },
+    ]);
+    expect(agent.say).toHaveBeenCalledTimes(2);
   });
 
   it('names pipeline steps the way people say them', () => {

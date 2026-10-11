@@ -44,7 +44,7 @@ export function Results({ results }: { results: ResultsData }) {
               </p>
               {it.reasons.length > 0 && <p className="why">{it.reasons.join(' · ')}</p>}
               <a href={it.url} target="_blank" rel="noopener noreferrer">
-                Open on Amazon.in<span className="vh"> (opens in a new tab)</span>
+                Open on Amazon.in<span className="vh">: {it.spokenTitle} (opens in a new tab)</span>
               </a>
             </li>
           ))}

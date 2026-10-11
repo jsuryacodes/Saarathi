@@ -50,7 +50,20 @@ def test_bad_input_is_400():
 
 def test_prompts_have_every_key_in_three_languages():
     p = client.get("/api/prompts").json()
-    assert len(p) == 7 and all(set(v) == {"te", "hi", "en"} for v in p.values())
+    assert len(p) == 20 and all(set(v) == {"te", "hi", "en"} and all(v.values()) for v in p.values())
+    # The extension's stages each have a line (progress narration in the user's language).
+    assert {k for k in p if k.startswith("progress_")} >= {"progress_searching", "progress_still_working"}
+
+
+def test_bake_keeps_only_audio_that_says_our_line():
+    from scripts.bake_prompts import says
+
+    assert says("Reading the results.", "reading the results")
+    assert says("ఫలితాలు చదువుతున్నాను.", "ఫలితాలలు చదువుతున్ననాను.")  # ASR's own small errors pass
+    assert says("धन्यवाद। काम आगे बढ़ रहा है।", "धन््यवाद, उक काम आगे बढ रहा है.")
+    # Seen live: the shared sandbox returned another caller's sentence for "Picking the best options."
+    assert not says("Picking the best options.", "I remove Van Hewson Cotton Main Solid Slim Fit from your shopping cart.")
+    assert not says("Searching Amazon.", "Adding it to your cart.")
 
 
 @pytest.mark.skipif(not BAKED_AUDIO.is_dir(), reason="baked_audio/ is git-ignored: run scripts.bake_prompts")
