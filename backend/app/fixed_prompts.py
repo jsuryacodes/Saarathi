@@ -1,4 +1,7 @@
-"""Fixed lines the web app plays from pre-recorded WAVs (scripts/bake_prompts.py). 7 keys × 3 languages.
+"""Fixed lines the web app plays from pre-recorded WAVs (scripts/bake_prompts.py). 20 keys × 3 languages.
+
+The `progress_*` lines narrate the extension's task stages (its `task.progress` messages are English only), so a
+Telugu or Hindi user hears what is happening on Amazon in their own language, instantly and without a TTS call.
 
 The Hindi lines avoid gendered first-person verbs so they suit either TTS voice.
 Brand names are written in each script ("अमेज़न", "అమెజాన్") because the Indic TTS models read only their own script.
@@ -40,5 +43,71 @@ FIXED_PROMPTS: dict[str, dict[str, str]] = {
         "te": "అమెజాన్ మిమ్మల్ని సైన్ ఇన్ చేయమని అడుగుతోంది. అమెజాన్ ట్యాబ్ తెరిచాను. మీరు సైన్ ఇన్ చేశాక నేను కొనసాగిస్తాను.",
         "hi": "अमेज़न आपसे साइन इन करने को कह रहा है। अमेज़न टैब खोल दिया गया है। साइन इन के बाद काम आगे चलेगा।",
         "en": "Amazon wants you to sign in. I have opened the Amazon tab for you. I will carry on once you have signed in.",
+    },
+    # Extension progress, by stage (packages/protocol Stage). The extension's own message has details these leave out.
+    "progress_opening_site": {
+        "te": "అమెజాన్ తెరుస్తున్నాను.",
+        "hi": "अमेज़न खोला जा रहा है।",
+        "en": "Opening Amazon.",
+    },
+    "progress_opening_cart": {
+        "te": "మీ అమెజాన్ కార్ట్ తెరుస్తున్నాను.",
+        "hi": "आपका अमेज़न कार्ट खोला जा रहा है।",
+        "en": "Opening your Amazon cart.",
+    },
+    "progress_searching": {
+        "te": "అమెజాన్‌లో వెతుకుతున్నాను.",
+        "hi": "अमेज़न पर खोज जारी है।",
+        "en": "Searching Amazon.",
+    },
+    "progress_reading_results": {
+        "te": "ఫలితాలు చదువుతున్నాను.",
+        "hi": "नतीजे पढ़े जा रहे हैं।",
+        "en": "Reading the results.",
+    },
+    "progress_reading_cart": {
+        "te": "మీ కార్ట్ చదువుతున్నాను.",
+        "hi": "आपका कार्ट पढ़ा जा रहा है।",
+        "en": "Reading your cart.",
+    },
+    "progress_reading_more": {
+        "te": "మరిన్ని ఫలితాలు చదువుతున్నాను.",
+        "hi": "और नतीजे पढ़े जा रहे हैं।",
+        "en": "Reading more results.",
+    },
+    "progress_ranking": {
+        "te": "మంచి ఎంపికలను ఎంచుకుంటున్నాను.",
+        "hi": "सबसे अच्छे विकल्प चुने जा रहे हैं।",
+        "en": "Picking the best options.",
+    },
+    "progress_opening_product": {
+        "te": "ఉత్పత్తి పేజీని తెరుస్తున్నాను.",
+        "hi": "प्रोडक्ट का पेज खोला जा रहा है।",
+        "en": "Opening the product page.",
+    },
+    "progress_reading_details": {
+        "te": "వివరాలు చదువుతున్నాను.",
+        "hi": "पूरी जानकारी पढ़ी जा रही है।",
+        "en": "Reading the details.",
+    },
+    "progress_adding": {
+        "te": "దీన్ని మీ కార్ట్‌లో చేరుస్తున్నాను.",
+        "hi": "इसे आपके कार्ट में जोड़ा जा रहा है।",
+        "en": "Adding it to your cart.",
+    },
+    "progress_verifying": {
+        "te": "ఇది మీ కార్ట్‌లో ఉంది.",
+        "hi": "यह आपके कार्ट में है।",
+        "en": "It is in your cart.",
+    },
+    "progress_still_working": {
+        "te": "ఇంకా పని చేస్తున్నాను.",
+        "hi": "काम अभी जारी है।",
+        "en": "Still working on it.",
+    },
+    "progress_resumed": {
+        "te": "ధన్యవాదాలు. కొనసాగిస్తున్నాను.",
+        "hi": "धन्यवाद। काम आगे बढ़ रहा है।",
+        "en": "Thanks. Carrying on.",
     },
 }

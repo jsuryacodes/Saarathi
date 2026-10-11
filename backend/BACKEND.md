@@ -132,7 +132,9 @@ The pre-recorded fixed prompts from `baked_audio/` (`scripts/bake_prompts.py`; t
 
 ### `GET /api/prompts`
 
-The fixed lines `{greeting|didnt_catch|lang_confirm|confirm_cart|connection_slow|dormant|signin_needed: {te, hi, en}}`. Pre-recorded WAVs come from `scripts/bake_prompts.py`. Use this text as the caption when you play a `play_first` WAV.
+The fixed lines `{greeting|didnt_catch|lang_confirm|confirm_cart|connection_slow|dormant|signin_needed|progress_*: {te, hi, en}}`. Pre-recorded WAVs come from `scripts/bake_prompts.py`. Use this text as the caption when you play a `play_first` WAV.
+
+The 13 `progress_*` lines narrate the extension's `task.progress` stages in the user's language (its own messages are English only): `opening_site`, `opening_cart`, `searching`, `reading_results`, `reading_cart`, `reading_more`, `ranking`, `opening_product`, `reading_details`, `adding`, `verifying`, `still_working` (the extension's ~4 s heartbeat) and `resumed` (after a sign-in or security check). `@saarathi/voice-client` picks the line from the stage and the command.
 
 ### `POST /api/understand` (_form_): step 1 of every turn
 
@@ -414,7 +416,7 @@ backend/
 │   ├── schemas.py           # request/response models = the API contract
 │   ├── session.py           # in-memory sessions: language lock, last results, pending cart action
 │   ├── prompts.py           # every LLM prompt
-│   ├── fixed_prompts.py     # greeting / error lines in te, hi, en
+│   ├── fixed_prompts.py     # greeting / error / extension-progress lines in te, hi, en
 │   ├── clients/
 │   │   ├── http.py          # shared httpx client, one retry on network/429/5xx
 │   │   ├── bhashini.py      # ASR, MT, TTS, OCR against the sandbox
@@ -449,6 +451,7 @@ Add a line for every change: date, who, what, and any contract change.
 | 2026-10-11 | voice   | **Live voice loop** (`packages/voice-client`, `apps/voice`). Backend changes the live run asked for: `GET /audio/<lang>/<key>.wav` serves `baked_audio/`; LLM retries 503/429 up to 4 times (`LLM_ATTEMPTS`), Bhashini still once; MT calls are hedged after 1.5 s and chunk 1's TTS overlaps the remaining MT (Hindi search reply 13 s → 4 s); spoken search answer is shorter ("Here are the best 5 of 19 products." and "…, 4.2 stars, 2646 reviews." per option; the display keeps the long form); CORS default adds `http://localhost:5176`; the spoken budget (numbers.py) now wins over the LLM's, min == max keeps the ceiling, and `sort` is dropped for `relevance` or `rating` + `minRating`. No request/response shape changes. 41 offline tests. |
 | 2026-10-11 | backend | Baked all 21 fixed prompts (7 × te/hi/en, 22.05 kHz mono, 2–10 s) into `backend/baked_audio/` (git-ignored; re-run `python -m scripts.bake_prompts` to regenerate). |
 | 2026-10-11 | web     | **Contract (additive):** optional `lang` form field on `/api/understand` (`te`/`hi`/`en`) locks the session to the language the user chose in the website's settings; 400 for anything else. 42 offline tests. |
+| 2026-10-11 | web     | **Contract (additive):** 13 `progress_*` fixed prompts (20 keys in all) so the website narrates the extension's progress stages in Telugu, Hindi or English from pre-recorded audio instead of the extension's English-only messages. Re-run `python -m scripts.bake_prompts` to record them. 42 offline tests. |
 
 ## 10. Known gaps and things to verify
 

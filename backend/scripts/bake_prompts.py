@@ -1,7 +1,7 @@
-"""Pre-record the fixed prompts (7 keys × te/hi/en) to WAV so the greeting and error lines play instantly and offline.
+"""Pre-record the fixed prompts (20 keys × te/hi/en) to WAV so the greeting and error lines play instantly and offline.
 
     python -m scripts.bake_prompts            # writes backend/baked_audio/<lang>/<key>.wav
-    then copy baked_audio/ to apps/web/public/audio/
+    served to the web app at GET /audio/<lang>/<key>.wav
 
 Lines longer than the TTS limit are synthesised in chunks and joined into one WAV.
 """
