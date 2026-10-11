@@ -3,13 +3,16 @@
     python -m scripts.bake_prompts            # writes backend/baked_audio/<lang>/<key>.wav
     served to the web app at GET /audio/<lang>/<key>.wav
 
-Lines longer than the TTS limit are synthesised in chunks and joined into one WAV.
+Lines longer than the TTS limit are synthesised in chunks and joined into one WAV. Every WAV is checked with ASR
+before it is kept: the shared sandbox sometimes returns another caller's audio (BACKEND.md §6).
 """
 
 import asyncio
 import base64
+import difflib
 import io
 import sys
+import unicodedata
 import wave
 
 from app.clients import bhashini, http
@@ -19,6 +22,17 @@ from app.fixed_prompts import FIXED_PROMPTS
 from app.services import text_prep
 
 OUT = BACKEND_DIR / "baked_audio"
+ATTEMPTS = 3
+
+
+def _letters(s: str) -> str:
+    # Letters, marks (Indic vowel signs) and digits only: punctuation and spacing differ between TTS input and ASR.
+    return "".join(c for c in s.lower() if unicodedata.category(c)[0] in "LMN")
+
+
+def says(expected: str, heard: str) -> bool:
+    """True when ASR heard roughly our line: its own small errors pass, someone else's sentence doesn't."""
+    return difflib.SequenceMatcher(None, _letters(expected), _letters(heard)).ratio() >= 0.6
 
 
 async def _download(url: str) -> bytes:
@@ -46,14 +60,23 @@ def _join_wavs(parts: list[bytes]) -> bytes:
 
 
 async def bake_one(lang: str, key: str, text: str) -> None:
-    chunks = text_prep.chunk(text_prep.normalize_for_speech(text), text_prep.TTS_MAX_WORDS)
-    parts = []
-    for c in chunks:
-        url, _, _ = await bhashini.tts(lang, c)
-        parts.append(await _download(url))
+    spoken = text_prep.normalize_for_speech(text)
+    chunks = text_prep.chunk(spoken, text_prep.TTS_MAX_WORDS)
+    for _ in range(ATTEMPTS):
+        parts = []
+        for c in chunks:
+            url, _, _ = await bhashini.tts(lang, c)
+            parts.append(await _download(url))
+        wav = _join_wavs(parts)
+        heard, _, _ = await bhashini.asr(lang, wav)
+        if says(spoken, heard):
+            break
+        print(f"AGAIN {lang}/{key}: the audio said {heard!r}")
+    else:
+        raise ValueError(f"the audio kept saying something else ({heard!r})")
     path = OUT / lang / f"{key}.wav"
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(_join_wavs(parts))
+    path.write_bytes(wav)
     print(f"OK   {lang}/{key}.wav")
 
 
