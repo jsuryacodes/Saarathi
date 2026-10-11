@@ -7,9 +7,8 @@ import { MatchPattern } from 'wxt/utils/match-patterns';
 export const WEB_APP_MATCHES = [
   'http://localhost/*',
   'http://127.0.0.1/*',
-  // TODO: replace with the real production origin of the Saarathi website.
-  // `.example` is a reserved TLD, so this placeholder can never match someone else's site.
-  'https://saarathi.example/*',
+  // The live website (Vercel, README "Live").
+  'https://saarathi-web.vercel.app/*',
 ];
 
 const patterns = WEB_APP_MATCHES.map((p) => new MatchPattern(p));

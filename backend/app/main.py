@@ -1,6 +1,8 @@
 """FastAPI routes. Run: uvicorn app.main:app --reload --port 8000 (from backend/). Docs at /docs."""
 
 import logging
+import time
+from collections import deque
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -50,6 +52,37 @@ async def lifespan(_app: FastAPI):
 
 
 app = FastAPI(title="Saarathi backend", version="0.1.0", lifespan=lifespan)
+
+# Public deployment guard (PUBLIC_MODE=1 on Vercel). The keys never leave this server; this keeps it from being a free
+# Bhashini / NVIDIA proxy for anyone: only the endpoints the website uses, only from the website's origin (CORS_ORIGINS),
+# and a per-IP rate limit. A script can fake an Origin header, so the rate limit is the real cap.
+PUBLIC_PATHS = {"/health", "/api/session", "/api/prompts", "/api/understand", "/api/respond", "/api/tts", "/api/speak"}
+# ponytail: per-instance memory; a Vercel Firewall rate-limit rule or a shared KV store if abuse shows up.
+_hits: dict[str, deque[float]] = {}
+
+
+@app.middleware("http")  # added before CORS, so CORS wraps it: preflights pass and refusals carry CORS headers
+async def public_guard(request: Request, call_next):
+    s = get_settings()
+    path = request.url.path
+    if not s.public_mode or path.startswith("/audio/"):
+        return await call_next(request)
+    if path not in PUBLIC_PATHS:
+        return JSONResponse({"detail": "Not found"}, status_code=404)
+    if path != "/health" and request.headers.get("origin") not in s.cors_list:
+        return JSONResponse({"detail": "This API only serves the Saarathi website."}, status_code=403)
+    fwd = request.headers.get("x-forwarded-for") or (request.client.host if request.client else "?")
+    ip = fwd.split(",")[0].strip()
+    now = time.monotonic()
+    q = _hits.setdefault(ip, deque())
+    while q and now - q[0] > 86400:
+        q.popleft()
+    if len(q) >= s.rate_per_day or sum(1 for t in q if now - t < 60) >= s.rate_per_minute:
+        return JSONResponse({"detail": "Too many requests. Please wait a minute."}, status_code=429)
+    q.append(now)
+    return await call_next(request)
+
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=get_settings().cors_list,
@@ -100,6 +133,8 @@ async def _read_upload(f: UploadFile, kind: str) -> bytes:
 @app.get("/health")
 async def health():
     s = get_settings()
+    if s.public_mode:
+        return {"ok": True}  # nothing about the configuration on a public server
     return {
         "ok": True,
         "bhashini_token_set": s.bhashini_token_set(),
@@ -140,6 +175,8 @@ async def understand(
         s.lang, s.lang_locked = lang, True
     if (audio is None) == (not (text and text.strip())):
         raise HTTPException(400, "send exactly one of audio or text")
+    if text and get_settings().public_mode and text_prep.word_count(text) > 60:
+        raise HTTPException(400, "text is too long")
     wav = await _read_upload(audio, "audio") if audio is not None else None
     caps = {c.strip() for c in capabilities.split(",") if c.strip()} if capabilities else None
     if expect not in (None, "", "modes"):
@@ -175,6 +212,8 @@ async def asr(audio: UploadFile = File(...), lang: str | None = Form(None)):
 
 @app.post("/api/speak", response_model=RespondResponse)
 async def speak(req: SpeakRequest):
+    if get_settings().public_mode and text_prep.word_count(req.text_en) > 150:
+        raise HTTPException(400, "text_en is too long")
     return await speech.speak(req.lang, req.text_en, req.gender, tts=req.tts)
 
 

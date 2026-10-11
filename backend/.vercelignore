@@ -1,0 +1,11 @@
+# Never upload secrets (.env, and .env.example may hold real keys locally) or local-only files.
+.env
+.env.*
+.venv
+__pycache__
+tests
+scripts
+docs
+*.md
+pytest.ini
+requirements-dev.txt
