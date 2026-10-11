@@ -38,7 +38,11 @@ def test_bad_input_is_400():
 
 def test_prompts_have_every_key_in_three_languages():
     p = client.get("/api/prompts").json()
-    assert len(p) == 7 and all(set(v) == {"te", "hi", "en"} for v in p.values())
+    from typing import get_args
+
+    from app.schemas import FixedPromptKey
+
+    assert set(p) == set(get_args(FixedPromptKey)) and all(set(v) == {"te", "hi", "en"} for v in p.values())
 
 
 @pytest.mark.skipif(not BAKED_AUDIO.is_dir(), reason="baked_audio/ is git-ignored: run scripts.bake_prompts")

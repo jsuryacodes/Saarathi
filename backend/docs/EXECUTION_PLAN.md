@@ -12,7 +12,7 @@ Status keys: ✅ done · 🟡 built, needs live check · ❌ not started.
 
 ## Status report (11 Oct 2026, 05:30 IST)
 
-**Where the code is.** `main` has PRs #0–#12: the extension (#1–#8), the backend (#9), the live voice loop (#10, merged 03:50 IST, before the M2 cut-off), and the teammate's `apps/web` W1 design and W2 shell (#11, #12). Ten more commits are on the local branch **`ext/09-reviews-similar`**, rebased on that `main` and **not pushed yet** (pushed only when the owner says "send the PR"). Everything marked _(branch)_ below lives only there.
+**Where the code is.** `main` has PRs #0–#12: the extension (#1–#8), the backend (#9), the live voice loop (#10, merged 03:50 IST, before the M2 cut-off), and the teammate's `apps/web` W1 design and W2 shell (#11, #12). Eleven more commits are on the local branch **`ext/09-reviews-similar`**, rebased on that `main`, and the newer work (remove from cart, goodbye, talk key) is on **`ext/10-cart-remove-talk-key`** on top of it; **neither is pushed yet** (pushed only when the owner says "send the PR"). Everything marked _(branch)_ below lives only there.
 
 **Checks on the branch:** `pnpm lint`, `pnpm typecheck` (7 packages), `pnpm test` (242 tests in 23 files), `pnpm build` and backend `pytest` (48 tests) all pass. No keys in the repo (`git grep` check clean).
 
@@ -29,6 +29,9 @@ Status keys: ✅ done · 🟡 built, needs live check · ❌ not started.
 | Reliability | NVIDIA 503 bursts retried (4 tries); understanding has a 20 s deadline and is hedged to the other model after 4 s (was 120 s of silence once); MT calls hedged after 1.5 s; first-chunk TTS overlaps MT; spoken budget ("under 2000", "पंद्रह हज़ार से कम", "పదిహేను వేల లోపు") read in code and preferred over the LLM's; bad `sort` dropped | Each found in a live run, fixed, and covered by a test. A Hindi search reply went from 13 s to 4 s |
 | Voice client (`packages/voice-client`) | Silero VAD hands-free listening, 16 kHz WAV, greeting loop, barge-in, earcons (also while thinking), chunk prefetch, browser voice when Bhashini audio is over 6 s late, repeat from cached audio, push to talk _(branch)_, spoken microphone errors _(branch)_ | 24 unit tests; live: greeting played, hands-free listening started and detected speech, a push-to-talk clip went mic → Bhashini Hindi ASR (0.8 s) → Nemotron (1.2 s) → spoken Hindi reply |
 | Voice page (`apps/voice`, :5176) | Start button, status line, conversation log (Saarathi's lines tagged `lang="te"`/`"hi"`), results as lists/tables/links, typed input, speed, simpler words, fewer options (ageing), sounds, timings panel, Ctrl+Space push to talk _(branch)_ | Used live for every check above |
+| Cart: remove _(branch ext/10)_ | `remove_from_cart` behind the same spoken-yes gate as add; "remove the second item" after reading the cart, or "remove it" after adding | Fixture tests on the real cart page (only that row's Delete is clicked; a checkout form is refused); **not yet run live** |
+| Goodbye _(branch ext/10)_ | "thank you", "bye", "धन्यवाद", "ధన్యవాదాలు" … end the session in that language, without an LLM call | Offline tests; goodbye audio baked for te/hi/en; **not yet run live** |
+| Talk key _(branch ext/10)_ | Mic records only while Space is held (or between two taps); hands-free is opt-in; greeting says how to talk | Unit tests; **not yet run live** |
 | Website (`apps/web`, :5173) | Teammate's W2 shell: layout, tokens, state machine, settings dialog, axe-clean screenshots of every state | PRs #11, #12. **Not wired to voice, the extension or the backend yet** (its W3–W5) |
 
 ### Still to do before the deadline (11:00 AM final, 11:30 AM slides; feature freeze 9:30 AM)
@@ -53,7 +56,7 @@ Status keys: ✅ done · 🟡 built, needs live check · ❌ not started.
 | Bhashini TTS is slow and serves one request at a time | 5–10 s per Telugu/Hindi chunk; long answers have pauses; once 24.7 s for one English sentence | Short spoken answers, prefetch 2 ahead, browser voice after 6 s when it has the language (usually English only) |
 | Hindi MT transliterates brand names | "iQOO Z10 Lite" became "iquo z10 lit" | Next: keep brand/model words out of MT |
 | NVIDIA free endpoint is unreliable | The omni model hung for minutes; 503 bursts | Super first, omni fallback, deadline + hedge; "connection is slow" is spoken at worst ~24 s |
-| Hands-free listening reacts to any nearby speech | In a noisy room it started a search by itself | Pause listening and use Ctrl+Space push to talk; headphones for the demo |
+| Hands-free listening reacts to any nearby speech | In a noisy room it started a search by itself | Built, not yet live-tested _(branch `ext/10-cart-remove-talk-key`)_: the microphone now records only while Space is held (or between two taps); hands-free listening is an opt-in setting |
 | Language lock can be set by noise | A noisy first turn can lock the wrong language | Say "English" / "తెలుగు" / "हिंदी" / "change language" |
 | Not built: product photo / size chart description | Backend endpoint exists; the extension doesn't return image URLs and no client calls it | Phase 2 step 6, if time |
 | Not built in the UI: text size control, visual flash for the hearing mode, offering modes automatically | Settings exist for speed, simpler words and fewer options only | Phase 2 steps 8–9 |

@@ -65,7 +65,7 @@ _ERROR_LINES = {
     "BLOCKED_ACTION": "I cannot do that. For your safety I never buy or check out. I can only add things to your shopping cart.",
     "UNSUPPORTED_INTENT": "I cannot do that yet.",
     "BAD_REQUEST": "I cannot do that yet.",
-    "CART_FAILED": "I could not add it to the cart. Please try again.",
+    "CART_FAILED": "I could not change your shopping cart. Please try again.",
     "EXTENSION_UNAVAILABLE": "I cannot reach the Saarathi extension. Please check that it is installed and turned on.",
 }
 _GENERIC_ERROR = "Something went wrong on Amazon. Please try again."
@@ -123,6 +123,8 @@ def _context(session: Session) -> str:
         lines.append(f"LAST_RESULTS:\n{analyze.untrusted(brief)}")
     else:
         lines.append("LAST_RESULTS: none")
+    if session.last_cart:
+        lines.append(f"LAST_CART:\n{analyze.untrusted(session.last_cart)}")
     if session.last_product:
         p = {k: session.last_product.get(k) for k in ("asin", "spokenTitle", "title")}
         lines.append(f"LAST_PRODUCT:\n{analyze.untrusted(p)}")
@@ -149,6 +151,28 @@ def _resolve_product(u: Understanding, session: Session) -> dict[str, Any] | Non
         return {"asin": p["asin"], "title": p.get("spokenTitle") or p.get("title"), "price_inr": p.get("price_inr")}
     if len(session.last_results) == 1:
         return session.last_results[0]
+    return None
+
+
+def _resolve_cart_item(u: Understanding, session: Session) -> dict[str, Any] | None:
+    """→ {asin, title} to remove: an ASIN, "the second item" in the cart as last read out (else in the last
+    results), else the product just added, else the last product talked about, else the cart's only item."""
+    asin = (u.slots.asin or "").strip().upper()
+    if _ASIN.match(asin):
+        return next((i for i in session.last_cart if i.get("asin") == asin), {"asin": asin, "title": "this product"})
+    if u.slots.item_ref is not None:
+        for pool in (session.last_cart, session.last_results):
+            for i in pool:
+                if i.get("rank") == u.slots.item_ref and i.get("asin"):
+                    return {"asin": i["asin"], "title": i.get("title") or "this product"}
+        return None
+    if session.last_added:
+        return session.last_added
+    if session.last_product and session.last_product.get("asin"):
+        p = session.last_product
+        return {"asin": p["asin"], "title": p.get("spokenTitle") or p.get("title") or "this product"}
+    if len(session.last_cart) == 1:
+        return session.last_cart[0]
     return None
 
 
@@ -243,6 +267,13 @@ async def understand(session: Session, *, audio: bytes | None = None, text: str 
     if not any(t.strip() for t in transcripts.values()):
         return _fixed(resp, session, "didnt_catch")
 
+    # Goodbye, in any language, ends the session without an LLM call. With three ASR transcripts, only a transcript
+    # in its own model's language counts (a wrong model writes nonsense in its script).
+    for key, text in transcripts.items():
+        bye = langs.detect_goodbye(text)
+        if bye and key in (bye, "typed"):
+            return _goodbye(resp, session, bye)
+
     # 2. LLM #1 reads the transcripts (Telugu/Hindi directly: the sandbox has no te→en / hi→en MT).
     user = _context(session) + "\nTRANSCRIPTS:\n" + "\n".join(f'{k}: "{v}"' for k, v in transcripts.items())
     models = llm.text_models()
@@ -266,6 +297,8 @@ async def understand(session: Session, *, audio: bytes | None = None, text: str 
             return _fixed(resp, session, "connection_slow")
         u = Understanding(detected_lang=switch, lang_confidence=1.0, chosen_transcript=only,
                           intent="change_language", slots=Slots(target_lang=switch))
+    if u.intent == "goodbye":
+        return _goodbye(resp, session, u.detected_lang if u.detected_lang in LANGS else session.lang)
     if u.intent == "search":
         # The budget is read from the user's own words in code whenever they say one clearly ("under 2000",
         # "पंद्रह हज़ार से कम", "పదిహేను వేల లోపు"), and that wins over the LLM: live, the LLM missed Telugu number
@@ -319,7 +352,7 @@ async def understand(session: Session, *, audio: bytes | None = None, text: str 
     if u.intent in ("deny", "cancel"):
         session.pending = None
         if pending:
-            resp.reply = await _say(session, "Okay, I will not add it.")
+            resp.reply = await _say(session, "Okay, I will leave your shopping cart as it is.")
         elif u.intent == "cancel":
             resp.local_action = "stop"
             resp.reply = await _say(session, "Okay, stopped.")
@@ -331,6 +364,17 @@ async def understand(session: Session, *, audio: bytes | None = None, text: str 
 
     # 6. Route.
     return await _route(u, session, resp, caps)
+
+
+def _goodbye(resp: UnderstandResponse, session: Session, lang: str) -> UnderstandResponse:
+    """Thank the user in the language they said goodbye in, and tell the client to end the session."""
+    session.pending = None
+    _sync(resp, session)
+    resp.lang = lang if lang in LANGS else session.lang
+    resp.local_action = "end"
+    resp.play_first = "goodbye"
+    resp.reply = RespondResponse(lang=resp.lang)
+    return resp
 
 
 def _sync(resp: UnderstandResponse, session: Session) -> None:
@@ -350,6 +394,18 @@ async def _route(u: Understanding, session: Session, resp: UnderstandResponse, c
             return await reply("What would you like me to search for?")
         resp.commands = [Command(name="search_product", params=params)]
         return resp
+
+    if intent == "remove_from_cart":
+        if "remove_from_cart" not in caps:
+            return await reply("I cannot remove items from the cart yet. You can remove it on the Amazon cart page.")
+        item = _resolve_cart_item(u, session)
+        if not item:
+            return await reply("Which item? Say: read my shopping cart. Then say, for example: remove the second item.")
+        session.pending = PendingAction(
+            command={"name": "remove_from_cart", "params": {"asin": item["asin"]}}, title=item["title"],
+            expires_at=time.time() + CONFIRM_WINDOW_S,
+        )
+        return await reply(f"Remove {item['title']} from your shopping cart? Please say yes or no.")
 
     if intent in ("product_details", "reviews", "similar", "add_to_cart"):
         product = _resolve_product(u, session)
@@ -452,10 +508,12 @@ async def respond(session: Session, req: RespondRequest) -> RespondResponse:
         sentences, display = await _respond_compare(session, ext, log)
     elif req.intent == "similar":
         sentences, display = await _respond_similar(session, data, log)
+    elif req.intent == "remove_from_cart" or (isinstance(ext, dict) and ext.get("intent") == "remove_from_cart"):
+        sentences, display = _respond_removed(session, data)
     elif req.intent in ("confirm", "add_to_cart"):
-        sentences, display = _respond_added(data)
+        sentences, display = _respond_added(session, data)
     elif req.intent == "get_cart":
-        sentences, display = _respond_cart(data)
+        sentences, display = _respond_cart(session, data)
     else:
         sentences = [summary or "Done."]
 
@@ -621,12 +679,14 @@ async def _respond_similar(session, data, log):
     return s, Display(heading="Similar products", bullets=s[1:-1], links=_links(items))
 
 
-def _respond_added(data):
+def _respond_added(session, data):
     if not isinstance(data, dict):
         return [_ERROR_LINES["CART_FAILED"]], Display()
     title = data.get("title") or "the item"
     if not data.get("added"):
         return [_ERROR_LINES["CART_FAILED"]], Display(heading="Not added")
+    if data.get("asin"):
+        session.last_added = {"asin": data["asin"], "title": title}
     s = [f"Done. I added {title} to your shopping cart."]
     if data.get("cartCount") is not None:
         n = data["cartCount"]
@@ -634,8 +694,30 @@ def _respond_added(data):
     return s, Display(heading="Added to cart", bullets=[title])
 
 
-def _respond_cart(data):
+def _respond_removed(session, data):
+    if not isinstance(data, dict):
+        return [_ERROR_LINES["CART_FAILED"]], Display()
+    if not data.get("removed"):
+        return ["That product is not in your shopping cart, so I did not remove anything."], Display(heading="Not in cart")
+    title = data.get("title") or "the item"
+    asin = data.get("asin")
+    kept = [i for i in session.last_cart if i.get("asin") != asin]
+    session.last_cart = [{**i, "rank": n} for n, i in enumerate(kept, 1)]
+    if session.last_added and session.last_added.get("asin") == asin:
+        session.last_added = None
+    s = [f"Done. I removed {title} from your shopping cart."]
+    if data.get("cartCount") is not None:
+        n = data["cartCount"]
+        s.append(f"You now have {n} item{'s' if n != 1 else ''} in your shopping cart.")
+    return s, Display(heading="Removed from cart", bullets=[title])
+
+
+def _respond_cart(session, data):
     items = data.get("items") or [] if isinstance(data, dict) else []
+    session.last_cart = [
+        {"rank": n, "asin": i["asin"], "title": i.get("title") or "item"}
+        for n, i in enumerate(items, 1) if isinstance(i, dict) and i.get("asin")
+    ]
     if not items:
         return ["Your shopping cart is empty."], Display(heading="Your cart", bullets=[])
     count = data.get("cartCount") or len(items)

@@ -55,6 +55,8 @@ Intents:
 - similar: alternatives to a product ("show me something similar", "cheaper options like this").
 - compare: compare 2-3 products from LAST_RESULTS ("compare the first and third").
 - add_to_cart: put a product in the cart ("add it to my cart", "buy the first one" -> add_to_cart; we never check out).
+- remove_from_cart: take a product out of the cart ("remove it", "delete the second item from my cart", "इसे कार्ट से हटाओ",
+  "కార్ట్ నుండి తీసేయండి"). item_ref is the item's number in the cart when the cart was just read out.
 - confirm: yes / అవును / हाँ / okay / sure, answering a pending question.
 - deny: no / వద్దు / नहीं, answering a pending question.
 - get_cart: what is in my cart.
@@ -62,6 +64,7 @@ Intents:
 - set_speed: speak faster / slower / normal.  explain_simpler: explain in simpler words.
 - change_language: the user wants another language (set target_lang if they named one).
 - clarify: the request is unclear, unrelated, or nonsense. Put a short question in clarify_question_en.
+- goodbye: the user is finishing ("thank you", "bye", "that's all", "धन्यवाद", "ధన్యవాదాలు") and asks for nothing else.
 
 Rules:
 - If PENDING_QUESTION is set and the user says yes or no in any language, the intent is confirm or deny.

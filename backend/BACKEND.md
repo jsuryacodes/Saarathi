@@ -139,7 +139,7 @@ The pre-recorded fixed prompts from `baked_audio/` (`scripts/bake_prompts.py`; t
 
 ### `GET /api/prompts`
 
-The fixed lines `{greeting|didnt_catch|lang_confirm|confirm_cart|connection_slow|dormant|signin_needed: {te, hi, en}}`. Pre-recorded WAVs come from `scripts/bake_prompts.py`. Use this text as the caption when you play a `play_first` WAV.
+The fixed lines `{greeting|didnt_catch|lang_confirm|confirm_cart|connection_slow|dormant|signin_needed|goodbye|press_space: {te, hi, en}}`. Pre-recorded WAVs come from `scripts/bake_prompts.py`. Use this text as the caption when you play a `play_first` WAV.
 
 ### `POST /api/understand` (_form_): step 1 of every turn
 
@@ -186,9 +186,9 @@ Response (`UnderstandResponse`):
 1. If `play_first` is set, play `GET /audio/<lang>/<play_first>.wav` (caption: `/api/prompts`). If there are also `commands`, start them right away: don't wait for the prompt to finish.
 2. If `reply` is set, play its chunks (it may be empty, meaning `play_first` was the whole answer). The turn is done.
 3. Otherwise run every entry in `commands` on the extension (`startTask({ name, ...params })`) and call `/api/respond`.
-4. Apply `local_action`: `set_speed` sets `audio.playbackRate = speed`; `stop` stops audio and cancels any running task.
+4. Apply `local_action`: `set_speed` sets `audio.playbackRate = speed`; `stop` stops audio and cancels any running task. `end`: play the reply (`play_first: "goodbye"`), then end the session: stop listening, and let the next Start open a new session.
 
-Intents: `search, product_details, reviews, similar, compare, add_to_cart, confirm, deny, get_cart, repeat, help, cancel, set_speed, explain_simpler, change_language, clarify`.
+Intents: `search, product_details, reviews, similar, compare, add_to_cart, remove_from_cart, confirm, deny, get_cart, goodbye, repeat, help, cancel, set_speed, explain_simpler, change_language, clarify`.
 
 ### `POST /api/respond`: step 2, after the extension has run the commands
 
@@ -264,7 +264,9 @@ The backend emits commands in **exactly** the shape `packages/protocol` accepts.
 | similar           | `commands`          | `get_similar {asin}`                                                    | ✅ extension branch `ext/09-reviews-similar` (not merged yet); the result's `data.base` is used as the base product |
 | compare           | `commands` (2–3×)   | `get_product_details {asin}`                                            | ✅                             |
 | add_to_cart       | `reply` (question)  | none yet: held by the gate                                              | n/a                            |
-| confirm           | `commands`          | `add_to_cart {asin, quantity?}`                                         | ✅ exists                      |
+| remove_from_cart  | `reply` (question)  | none yet: held by the same gate ("Remove … from your shopping cart? Please say yes or no.") | ✅ branch `ext/10-cart-remove-talk-key` |
+| confirm           | `commands`          | `add_to_cart {asin, quantity?}` or `remove_from_cart {asin}` (whichever was pending)                                         | ✅ exists                      |
+| goodbye           | `play_first: "goodbye"` + `local_action: "end"` | none: "thank you", "bye", "धन्यवाद", "ధన్యవాదాలు" … as the whole utterance are matched in code (`lang.detect_goodbye`), no LLM call; other phrasings via the LLM | ✅ |
 | get_cart          | `commands`          | `get_cart {}`                                                           | ✅ exists                      |
 | repeat / help / cancel / deny / set_speed / explain_simpler / change_language / clarify | `reply` | none | n/a |
 
@@ -405,7 +407,7 @@ Copy `.env.example` to `.env`. **Never commit `.env`** (ignored by both `backend
 | `TTS_TIMEOUT_S`, `TTS_PARALLEL`, `MT_PARALLEL`                                       |          | `30`, `1`, `3` (see §6)                                     |
 | `LLM_SEARCH_REPLY`                                                                   |          | `false` (see §3)                                            |
 | `CORS_ORIGINS`                                                                       |          | `http://localhost:5173,http://localhost:5174,http://localhost:5176` |
-| `EXTENSION_CAPABILITIES`                                                             |          | `search_product,get_product_details,add_to_cart,get_cart,get_reviews,get_similar` (used only when the web app sends none) |
+| `EXTENSION_CAPABILITIES`                                                             |          | `search_product,get_product_details,add_to_cart,get_cart,get_reviews,get_similar,remove_from_cart` (used only when the web app sends none) |
 | `IMAGE_HOSTS`                                                                        |          | Amazon image CDN hosts                                      |
 
 Keys are `SecretStr` in `config.py`, so they never appear in logs or `repr()`. Before every push run `git grep -nE "nvapi-[A-Za-z0-9_-]{20,}|eyJhbGci[A-Za-z0-9_.-]{20,}"`: it must return nothing. Rotate any key that was ever pasted into a chat.
@@ -455,6 +457,7 @@ Add a line for every change: date, who, what, and any contract change.
 | 2026-10-11 | voice   | **Live voice loop** (`packages/voice-client`, `apps/voice`). Backend changes the live run asked for: `GET /audio/<lang>/<key>.wav` serves `baked_audio/`; LLM retries 503/429 up to 4 times (`LLM_ATTEMPTS`), Bhashini still once; MT calls are hedged after 1.5 s and chunk 1's TTS overlaps the remaining MT (Hindi search reply 13 s → 4 s); spoken search answer is shorter ("Here are the best 5 of 19 products." and "…, 4.2 stars, 2646 reviews." per option; the display keeps the long form); CORS default adds `http://localhost:5176`; the spoken budget (numbers.py) now wins over the LLM's, min == max keeps the ceiling, and `sort` is dropped for `relevance` or `rating` + `minRating`. No request/response shape changes. 41 offline tests. |
 | 2026-10-11 | ext     | **Reviews and similar** switched on: default `EXTENSION_CAPABILITIES` adds `get_reviews,get_similar`; `similar` uses the result's `data.base` when no product was read out yet; `REVIEWS_SYSTEM` now explains the `aspects` counts ("828 of 1,122 positive") and to trust them over single reviews. No request/response shape changes. 44 offline tests. |
 | 2026-10-11 | ext     | `llm_understand`: 20 s deadline, no retry on timeout, hedged after 8 s (a hung call had held a turn for 120 s); `hedged()` moved to `clients/http.py`; `http.post(retry_timeouts=)`, `llm.chat(…, timeout=)`. 46 offline tests. |
+| 2026-10-11 | ext     | **Remove from cart and goodbye.** Intent `remove_from_cart` behind the same spoken-yes gate as add ("remove the second item" resolves against the cart as last read out, then the last results; "remove it" means the product just added); `respond` speaks the result and updates the remembered cart. Intent `goodbye`: "thank you", "bye", "धन्यवाद", "ధన్యవాదాలు"… as the whole utterance end the session in that language without an LLM call (`lang.detect_goodbye`; "thank you, now show me phones" is not a goodbye). **Contract:** `local_action` adds `"end"`; fixed prompts add `goodbye` and `press_space` (baked); `CART_FAILED` is now spoken as "I could not change your shopping cart." `scripts.bake_prompts` takes prompt names. 53 offline tests. |
 | 2026-10-11 | docs    | Status report at 05:30 IST in `docs/EXECUTION_PLAN.md` (achieved, remaining tasks, known limitations); §10 updated (new gaps: MT waits for every sentence, Hindi MT brand names, image endpoint unused); corrected the PR reference for reviews/similar (a branch, not PR #11). No code changes. |
 | 2026-10-11 | ext     | **Text model chain:** `NVIDIA_TEXT_MODEL` (default `nvidia/nemotron-3-super-120b-a12b`, ~1 s) first, `NVIDIA_MODEL` (omni) for images and as the fallback; understanding hedges across the two after 4 s; log lines name the model that answered; `/health` adds `llm_text_model`. `UNDERSTAND_SYSTEM` returns `chosen` (a transcript key) and code fills `chosen_transcript`. No request/response shape changes. 48 offline tests. |
 | 2026-10-11 | backend | Baked all 21 fixed prompts (7 × te/hi/en, 22.05 kHz mono, 2–10 s) into `backend/baked_audio/` (git-ignored; re-run `python -m scripts.bake_prompts` to regenerate). |

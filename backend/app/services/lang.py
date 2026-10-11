@@ -49,6 +49,35 @@ _SWITCH = [
 _CHANGE = re.compile(r"change\s+(the\s+)?language|switch\s+language|भाषा\s+बदल|భాష\s+మార్చ", re.I)
 
 
+# Whole-utterance goodbyes. Matched in code, so ending works in every language even when the LLM is down.
+_GOODBYE = [
+    ("en", re.compile(r"\b(thank\s*you|thanks|thankyou|bye(\s*bye)?|good\s*bye|that'?s\s+all|that\s+is\s+all|"
+                      r"i'?m\s+done|i\s+am\s+done|see\s+you|exit|quit)\b", re.I)),
+    ("hi", re.compile(r"धन्यवाद|शुक्रिया|थैंक\s*यू|(?<!\S)बाय(?!\S)|अलविदा|बस\s+इतना(\s+ही)?|फिर\s+मिलेंगे")),
+    ("te", re.compile(r"ధన్యవాదాలు|ధన్యవాదం|థాంక్యూ|థ్యాంక్యూ|థాంక్స్|(?<!\S)బై(?!\S)|సెలవు|ఇక\s+చాలు|వెళ్ళొస్తా(ను)?|మళ్ళీ\s+కలుద్దాం")),
+]
+# Words that may surround a goodbye without making it a request ("okay thank you so much Saarathi").
+_FILLER = re.compile(
+    r"\b(ok(ay)?|so|very|much|a\s+lot|now|saarathi|sarathi|ji)\b|बहुत|अब|जी|ठीक\s+है|सारथी|చాలా|సారథి|సరే|గారు|అండి",
+    re.I,
+)
+
+
+def detect_goodbye(text: str) -> str | None:
+    """The language of a goodbye ("thank you", "धन्यवाद", "ధన్యవాదాలు", "bye", …) when that is the whole utterance,
+    else None. "Thank you, now show me phones" is not a goodbye: after the goodbye and filler words are removed, at
+    most one word may remain."""
+    if not text or len(text.split()) > 8:
+        return None
+    for lang, pattern in _GOODBYE:
+        if pattern.search(text):
+            rest = _FILLER.sub(" ", pattern.sub(" ", text))
+            rest = re.sub(r"[^\w\s]", " ", rest)
+            if len(rest.split()) <= 1:
+                return lang
+    return None
+
+
 def detect_switch(text: str) -> str | None:
     """'te' / 'hi' / 'en' for "speak Hindi", "తెలుగు" …; 'ask' for a bare "change language"; else None.
     Only short utterances count, so "Hindi movie DVDs" stays a search."""

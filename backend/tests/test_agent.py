@@ -275,3 +275,71 @@ async def test_the_llm_names_the_transcript_and_code_copies_it(fake):
     fake.understanding.pop("chosen_transcript")
     r = await agent.understand(s, audio=b"RIFF")
     assert r.understanding.chosen_transcript == fake.asr_text["te"]
+
+
+CART_CAPS = {"search_product", "get_product_details", "add_to_cart", "get_cart", "remove_from_cart"}
+
+
+def cart_result(*asins: str) -> dict:
+    return {"status": "ok", "intent": "get_cart", "summary": "",
+            "data": {"cartCount": len(asins), "items": [{"asin": a, "title": f"Item {a[-1]}", "quantity": 1,
+                                                          "price": None} for a in asins]}}
+
+
+async def test_remove_needs_a_spoken_yes_and_resolves_the_cart_item(fake):
+    s = sessions.create()
+    s.lang = "en"
+    await agent.respond(s, RespondRequest(session_id=s.id, intent="get_cart",
+                                          extension_result=cart_result("B0CART0001", "B0CART0002")))
+    fake.understanding = understanding("remove_from_cart", lang="en", item_ref=2)
+    r = await agent.understand(s, text="remove the second item", capabilities=CART_CAPS)
+    assert r.commands == []  # held behind the gate
+    assert "Remove Item 2 from your shopping cart?" in r.reply.chunks[0].text_en
+
+    fake.understanding = understanding("confirm", lang="en")
+    r = await agent.understand(s, text="yes", capabilities=CART_CAPS)
+    assert [c.model_dump() for c in r.commands] == [{"name": "remove_from_cart", "params": {"asin": "B0CART0002"}}]
+
+    done = {"status": "ok", "intent": "remove_from_cart", "summary": "",
+            "data": {"asin": "B0CART0002", "title": "Item 2", "removed": True, "cartCount": 1}}
+    r = await agent.respond(s, RespondRequest(session_id=s.id, intent="confirm", extension_result=done))
+    spoken = " ".join(c.text for c in r.chunks)
+    assert "removed Item 2 from your shopping cart" in spoken and "1 item in your shopping cart" in spoken
+    assert [i["asin"] for i in s.last_cart] == ["B0CART0001"]
+
+
+async def test_remove_it_right_after_adding_means_the_added_product(fake):
+    s = sessions.create()
+    s.lang = "en"
+    added = {"status": "ok", "intent": "add_to_cart", "summary": "",
+             "data": {"asin": "B0ADDED001", "title": "Phone X", "quantity": 1, "added": True}}
+    await agent.respond(s, RespondRequest(session_id=s.id, intent="confirm", extension_result=added))
+    fake.understanding = understanding("remove_from_cart", lang="en")
+    r = await agent.understand(s, text="actually remove it", capabilities=CART_CAPS)
+    assert s.pending.command == {"name": "remove_from_cart", "params": {"asin": "B0ADDED001"}}
+    assert "Remove Phone X" in r.reply.chunks[0].text_en
+
+
+async def test_goodbye_in_any_language_ends_the_session_without_the_llm(fake):
+    for text, lang in [("thank you so much", "en"), ("धन्यवाद", "hi"), ("సరే ధన్యవాదాలు", "te"), ("bye bye", "en")]:
+        s = sessions.create()
+        s.pending = None
+        fake.llm_users.clear()
+        r = await agent.understand(s, text=text)
+        assert (r.local_action, r.play_first, r.lang) == ("end", "goodbye", lang), text
+        assert "llm_understand" not in fake.llm_users  # no LLM call needed
+
+
+async def test_thank_you_followed_by_a_request_is_not_a_goodbye(fake):
+    s = sessions.create()
+    fake.understanding = understanding("search", lang="en", query="phone")
+    r = await agent.understand(s, text="thank you, now show me phones")
+    assert r.local_action is None and r.commands[0].name == "search_product"
+
+
+async def test_goodbye_from_the_llm_also_ends_it(fake):
+    s = sessions.create()
+    s.lang = "hi"
+    fake.understanding = understanding("goodbye", lang="hi")
+    r = await agent.understand(s, text="अब मुझे कुछ नहीं चाहिए, चलता हूँ")
+    assert (r.local_action, r.play_first) == ("end", "goodbye")
