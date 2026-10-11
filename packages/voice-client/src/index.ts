@@ -7,4 +7,5 @@ export * from './agent';
 export * from './earcons';
 export * from './listener';
 export * from './player';
+export * from './ptt';
 export * from './wav';

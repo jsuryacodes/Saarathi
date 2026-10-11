@@ -1,10 +1,11 @@
-import { useState, type CSSProperties, type Dispatch } from 'react';
-import type { Event, PipelineTurn, Results as ResultsData, Turn } from '../state/machine';
+import { useState, type CSSProperties } from 'react';
+import type { PipelineTurn, Results as ResultsData, Turn } from '../state/machine';
+import type { Actions } from '../voice/controller';
 
 const count = (n: number) => n.toLocaleString('en-IN');
 
 /** "You can say…": up to 3 phrases for this moment; clicking one sends it as a typed turn. */
-export function Suggestions({ phrases, dispatch }: { phrases: string[]; dispatch: Dispatch<Event> }) {
+export function Suggestions({ phrases, act }: { phrases: string[]; act: Actions }) {
   if (!phrases.length) return null;
   return (
     <section className="say" aria-labelledby="h-say">
@@ -12,7 +13,7 @@ export function Suggestions({ phrases, dispatch }: { phrases: string[]; dispatch
       <ul>
         {phrases.map((p) => (
           <li key={p}>
-            <button type="button" className="phrase" onClick={() => dispatch({ type: 'TEXT', text: p })}>
+            <button type="button" className="phrase" onClick={() => act.say(p)}>
               “{p}”
             </button>
           </li>
@@ -27,7 +28,9 @@ export function Results({ results }: { results: ResultsData }) {
   return (
     <section className="results" aria-labelledby="h-results">
       <h2 id="h-results">{results.heading}</h2>
-      {results.kind === 'list' ? (
+      {results.kind === 'bullets' ? (
+        <Bullets bullets={results.bullets} links={results.links} />
+      ) : results.kind === 'list' ? (
         <ol className="items">
           {results.items.map((it) => (
             <li key={it.asin}>
@@ -114,7 +117,7 @@ export function Conversation({ turns, showEnglish }: { turns: Turn[]; showEnglis
 }
 
 /** For users with speech or hearing impairments, and for testing: sent as `text` to /api/understand. */
-export function TypedInput({ dispatch }: { dispatch: Dispatch<Event> }) {
+export function TypedInput({ act }: { act: Actions }) {
   const [text, setText] = useState('');
   return (
     <form
@@ -122,7 +125,7 @@ export function TypedInput({ dispatch }: { dispatch: Dispatch<Event> }) {
       onSubmit={(e) => {
         e.preventDefault();
         if (!text.trim()) return;
-        dispatch({ type: 'TEXT', text: text.trim() });
+        act.say(text);
         setText('');
       }}
     >
@@ -206,5 +209,32 @@ export function BehindTheScenes(props: { pipeline: PipelineTurn[]; open: boolean
         })}
       </div>
     </section>
+  );
+}
+
+/** The backend's display without structured items: options, key specs, cart lines, plus links to Amazon. */
+function Bullets({ bullets, links }: { bullets: string[]; links: { href: string; label: string }[] }) {
+  const List = bullets.every((b) => /^Option \d/.test(b)) ? 'ol' : 'ul';
+  return (
+    <>
+      {bullets.length > 0 && (
+        <List className="bullets">
+          {bullets.map((b, i) => (
+            <li key={i}>{b}</li>
+          ))}
+        </List>
+      )}
+      {links.length > 0 && (
+        <ul className="links">
+          {links.map((l) => (
+            <li key={l.href}>
+              <a href={l.href} target="_blank" rel="noopener noreferrer">
+                Open {l.label} on Amazon.in<span className="vh"> (opens in a new tab)</span>
+              </a>
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
   );
 }

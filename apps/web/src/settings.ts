@@ -86,3 +86,5 @@ export function saveSettings(
 
 /** Older-adult mode never shows text smaller than 125%. */
 export const textScale = (s: Settings) => (s.ageing ? Math.max(s.textSize, 1.25) : s.textSize);
+/** Older-adult mode speaks a little slower. */
+export const speechRate = (s: Settings) => (s.ageing ? Math.min(s.speed, 0.9) : s.speed);

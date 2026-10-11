@@ -4,7 +4,7 @@ const SPEECH_LANG: Record<Lang, string> = { te: 'te-IN', hi: 'hi-IN', en: 'en-IN
 
 /** Plays one thing at a time. Every promise settles: on end, on stop() and on abort. */
 export interface Player {
-  /** Playback speed, 0.75–1.3. Applies to the next clip and to the one playing now. */
+  /** Playback speed, 0.75–1.5. Applies to the next clip and to the one playing now. */
   rate: number;
   /** Resolves when the clip ends or is stopped; rejects if it can't be loaded or played. */
   playUrl(url: string, signal?: AbortSignal): Promise<void>;
@@ -42,22 +42,22 @@ export function createPlayer(): Player {
         audio.onended = audio.onerror = null;
         signal?.removeEventListener('abort', stop);
       };
-      settle = () => (cleanup(), resolve());
-      audio.onended = finish;
-      audio.onerror = () => {
-        settle = undefined;
-        cleanup();
-        reject(new Error(`Could not play ${url}`));
-      };
-      signal?.addEventListener('abort', stop, { once: true });
-      audio.src = url;
-      audio.playbackRate = rate;
-      audio.play().catch((e: Error) => {
-        if (!settle) return; // stopped before it started
+      const mine = () => (cleanup(), resolve());
+      settle = mine;
+      // A failed clip reports twice (the error event and the rejected play()). Only fail while this clip is still
+      // the current one: a late report must not cancel whatever plays next (the browser-speech fallback).
+      const fail = (e: Error) => {
+        if (settle !== mine) return;
         settle = undefined;
         cleanup();
         reject(e);
-      });
+      };
+      audio.onended = finish;
+      audio.onerror = () => fail(new Error(`Could not play ${url}`));
+      signal?.addEventListener('abort', stop, { once: true });
+      audio.src = url;
+      audio.playbackRate = rate;
+      audio.play().catch(fail);
     });
   }
 
@@ -83,7 +83,7 @@ export function createPlayer(): Player {
       return rate;
     },
     set rate(r: number) {
-      rate = Math.min(1.3, Math.max(0.75, r));
+      rate = Math.min(1.5, Math.max(0.75, r));
       audio.playbackRate = rate;
     },
     get playing() {

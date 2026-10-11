@@ -36,14 +36,19 @@ const agent = createVoiceAgent({
   listener: (events) => createVadListener({ ...events, assetPath: '/vad/' }),
 });
 agent.on('state', (s) => …);      // off | listening | thinking | working | speaking
-agent.on('caption', (c) => …);    // {who: 'user' | 'saarathi', text, textEn?}: the conversation log
+agent.on('caption', (c) => …);    // {who, text, textEn?, lang?, index?, total?}: captions and the conversation log
 agent.on('display', (d) => …);    // the backend's display: heading, bullets, table, links
 agent.on('status', (t) => …);     // progress ("Searching Amazon for …") and problems
 agent.on('log', (l) => …);        // timings of every ASR / LLM / MT / TTS / extension step
+agent.on('understood', (u) => …); // the whole /api/understand answer (transcripts, intent, slots, language)
+agent.on('greeting', (on) => …);  // the greeting started / ended or was skipped
+agent.on('error', (e) => …);      // {kind: 'offline' | 'backend', message}: a turn failed (it is also spoken)
 startButton.onclick = () => agent.start();   // must be a click: it unlocks audio and asks for the mic
 ```
 
-`agent.stop()` (Esc), `agent.repeat()`, `agent.sendText(text)`, `agent.setListening(on)`, `agent.rate`, `agent.mode = {simpler, ageing}`.
+`agent.stop()` (Esc), `agent.repeat()`, `agent.sendText(text)`, `agent.sendAudio(wav)`, `agent.setListening(on)`, `agent.rate` (0.75–1.5), `agent.mode = {simpler, ageing}`, `agent.voice = 'female' | 'male'`, `agent.language = 'te' | 'hi' | 'en' | undefined` (sent as `lang`; undefined = automatic).
+
+**Push to talk** (what `apps/web` uses) instead of a VAD listener: leave `listener` out, open the microphone with `createPushToTalk({ onLevel, onLimit })` on the Start click, then `ptt.begin()` on Space down and `agent.sendAudio(ptt.end())` on Space up (`end()` returns null for a tap). Pass `greetingCycles: 1, greetingGapMs: 0, dormant: false` to greet once without the listening gaps. Capture is an AudioWorklet at the microphone's rate, resampled to 16 kHz (`resample()` in `wav.ts`).
 
 The VAD files (Silero model, worklet, onnxruntime-web wasm, about 16 MB) must be served at `/vad/`. With Vite, add the plugin:
 
@@ -66,7 +71,7 @@ Not `public/`: onnxruntime-web loads its `.mjs` with a dynamic `import()`, and V
 | Cart safety        | The extension's "Add …?" question is answered yes **only** for the exact ASIN the backend released after the user's spoken yes (`intent: confirm`). Everything else is declined.                                                  |
 | Speed              | Starts as soon as possible: the extension starts while "now speaking Hindi" plays, and TTS for the next two chunks is fetched while one plays.                                                                                    |
 | Never silent       | No audio for a chunk → browser speech. Backend unreachable → a spoken line in the session language. Extension errors go to `/api/respond`, which speaks them. Backend forgot the session (restart) → a new session and one retry. |
-| Earcons            | Rising tone: ready. Blip: heard you. Soft tick every 2 s: working on Amazon. Low tone: error. Can be turned off.                                                                                                                  |
+| Earcons            | `apps/web/DESIGN.md` "Sound": mic open (rising), mic closed (falling), a soft tick from 1.5 s of waiting (never over speech), done, error, confirm (cart question, sign-in). One volume.                                          |
 | Repeat             | Replays the last answer from cached audio: instant, no backend call.                                                                                                                                                              |
 
 ## Accessibility (apps/voice)

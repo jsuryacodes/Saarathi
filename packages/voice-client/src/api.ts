@@ -5,6 +5,7 @@
 
 export type Lang = 'te' | 'hi' | 'en';
 export type TtsMode = 'first' | 'all' | 'none';
+export type Gender = 'female' | 'male';
 export type FixedPromptKey =
   | 'greeting'
   | 'didnt_catch'
@@ -110,7 +111,7 @@ export interface RespondRequest {
   extension_result?: unknown;
   extension_error?: { code: string; reason: string };
   mode: Mode;
-  gender?: 'female' | 'male';
+  gender?: Gender;
   tts?: TtsMode;
 }
 
@@ -138,13 +139,26 @@ export interface BackendApi {
   createSession(): Promise<Session>;
   prompts(): Promise<FixedPrompts>;
   understand(
-    req: { sessionId: string; audio?: Blob; text?: string; capabilities?: string[]; tts?: TtsMode },
+    req: {
+      sessionId: string;
+      audio?: Blob;
+      text?: string;
+      capabilities?: string[];
+      tts?: TtsMode;
+      lang?: Lang;
+    },
     signal?: AbortSignal,
   ): Promise<UnderstandResponse>;
   respond(req: RespondRequest, signal?: AbortSignal): Promise<Reply>;
-  tts(req: { lang: Lang; text: string }, signal?: AbortSignal): Promise<{ audio_url: string }>;
+  tts(
+    req: { lang: Lang; text: string; gender?: Gender },
+    signal?: AbortSignal,
+  ): Promise<{ audio_url: string }>;
   /** Any English text → normalised, translated to `lang` and chunked, like a reply. */
-  speak(req: { lang: Lang; text_en: string; tts?: TtsMode }, signal?: AbortSignal): Promise<Reply>;
+  speak(
+    req: { lang: Lang; text_en: string; tts?: TtsMode; gender?: Gender },
+    signal?: AbortSignal,
+  ): Promise<Reply>;
   /** URL of a pre-recorded fixed prompt (served by the backend from baked_audio/). */
   promptAudioUrl(key: FixedPromptKey, lang: Lang): string;
 }
@@ -182,13 +196,14 @@ export function createBackendApi(baseUrl: string): BackendApi {
     baseUrl: base,
     createSession: () => call('/api/session', { method: 'POST' }),
     prompts: () => call('/api/prompts', { method: 'GET' }),
-    understand({ sessionId, audio, text, capabilities, tts }, signal) {
+    understand({ sessionId, audio, text, capabilities, tts, lang }, signal) {
       const fd = new FormData();
       fd.append('session_id', sessionId);
       if (audio) fd.append('audio', audio, 'speech.wav');
       if (text !== undefined) fd.append('text', text);
       if (capabilities?.length) fd.append('capabilities', capabilities.join(','));
       if (tts) fd.append('tts', tts);
+      if (lang) fd.append('lang', lang);
       return call('/api/understand', { method: 'POST', body: fd, signal });
     },
     respond: (req, signal) => call('/api/respond', json(req, signal)),

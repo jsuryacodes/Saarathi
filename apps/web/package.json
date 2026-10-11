@@ -17,6 +17,7 @@
     "@fontsource/tiro-devanagari-hindi": "5.3.0",
     "@fontsource/tiro-telugu": "5.3.0",
     "@saarathi/extension-client": "workspace:*",
+    "@saarathi/voice-client": "workspace:*",
     "react": "19.3.0",
     "react-dom": "19.3.0"
   },

@@ -36,7 +36,8 @@ describe('state machine', () => {
       [{ type: 'GREETING_DONE' }, 'idle'],
       [{ type: 'TALK_DOWN' }, 'listening'],
       [{ type: 'TALK_UP' }, 'understanding'],
-      [{ type: 'HEARD', line: te, locked: true }, 'understanding'],
+      [{ type: 'HEARD', line: te }, 'understanding'],
+      [{ type: 'LANG', lang: 'te', locked: true }, 'understanding'],
       [{ type: 'PROGRESS', stage: 'searching', message: 'Searching Amazon.' }, 'working'],
       [{ type: 'SPEAK', line: reply, index: 1, total: 2 }, 'speaking'],
       [{ type: 'REPLY_DONE', turn: { ...reply, who: 'saarathi' } }, 'idle'],
@@ -64,6 +65,17 @@ describe('state machine', () => {
     expect(reduce(idle, { type: 'START' })).toBe(idle);
     expect(canHandle('idle', 'PROGRESS')).toBe(false);
     expect(canHandle('idle', 'RESULTS')).toBe(true);
+  });
+
+  it('tags typed Telugu and Hindi with their language before the session knows it', () => {
+    expect(reduce(idle, { type: 'TEXT', text: 'నువ్వు ఏమి చేయగలవు?' }).caption?.lang).toBe('te');
+    expect(reduce(idle, { type: 'TEXT', text: 'फ़ोन दिखाओ' }).turns.at(-1)?.lang).toBe('hi');
+    expect(reduce(idle, { type: 'TEXT', text: 'phones' }).caption?.lang).toBe('en');
+  });
+
+  it('returns to idle when a turn ends without speaking', () => {
+    const thinking = run([{ type: 'TALK_DOWN' }, { type: 'TALK_UP' }], idle);
+    expect(reduce(thinking, { type: 'REPLY_DONE' }).phase).toBe('idle');
   });
 
   it('drops a late progress message after Esc', () => {
@@ -146,6 +158,11 @@ describe('state machine', () => {
   it('keeps data events phase-neutral', () => {
     const s = reduce(working, { type: 'EXTENSION', status: 'reload' });
     expect(s).toMatchObject({ phase: 'working', extension: 'reload' });
+    expect(reduce(s, { type: 'LANG', lang: 'hi', locked: true })).toMatchObject({
+      phase: 'working',
+      lang: 'hi',
+    });
+    expect(reduce(s, { type: 'SUGGEST', phrases: ['Yes'] }).suggestions).toEqual(['Yes']);
     const logged = run(
       [
         { type: 'LOG', turn: { n: 1, heard: te, steps: [{ label: 'ASR', ms: 800 }], pairs: [] } },

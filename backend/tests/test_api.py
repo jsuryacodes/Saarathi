@@ -28,6 +28,18 @@ def test_full_turn_over_http(fake):
     assert r.json()["chunks"] and r.json()["lang"] == "en"
 
 
+def test_chosen_language_locks_the_session(fake):
+    sid = client.post("/api/session").json()["session_id"]
+    fake.understanding = understanding("search", lang="te", query="phone")
+    u = client.post(
+        "/api/understand", data={"session_id": sid, "lang": "te"}, files={"audio": ("a.wav", b"RIFF", "audio/wav")}
+    )
+    assert u.status_code == 200, u.text
+    assert fake.asr_calls == ["te"]  # only the chosen language's ASR, not all three
+    assert u.json()["lang"] == "te" and u.json()["lang_locked"] is True
+    assert client.post("/api/understand", data={"session_id": sid, "text": "hi", "lang": "ta"}).status_code == 400
+
+
 def test_bad_input_is_400():
     assert client.post("/api/understand", data={"session_id": "nope", "text": "hi"}).status_code == 400
     sid = client.post("/api/session").json()["session_id"]

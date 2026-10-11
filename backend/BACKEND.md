@@ -143,6 +143,7 @@ The fixed lines `{greeting|didnt_catch|lang_confirm|confirm_cart|connection_slow
 | `text`         | string                                    | …or typed text (hearing mode, testing)                                                |
 | `capabilities` | string, optional                          | comma-separated intent names from the extension's `hello_ack`. Default: `EXTENSION_CAPABILITIES` |
 | `tts`          | `first` (default), `all` or `none`        | how much audio to make for a `reply` (see `/api/respond`)                             |
+| `lang`         | `te`, `hi` or `en`, optional              | the language the user chose in settings: locks the session to it (one ASR model, replies in it). Omit for automatic. Saying another language still switches. |
 
 Response (`UnderstandResponse`):
 
@@ -447,6 +448,7 @@ Add a line for every change: date, who, what, and any contract change.
 | 2026-10-11 | backend | **First live run** (keys pasted by a human; smoke test all OK: MT te/hi, TTS te/hi/en, ASR te/hi/en, NVIDIA). Fixes from what the live run showed: thinking **off** by default (understand 18 s → 4.5 s); search reply from a code template (32 s → instant); `services/numbers.py` budget parser (the LLM missed Telugu "under 15 thousand"); TTS one at a time with a 30 s timeout; **contract:** `tts` mode (`first`/`all`/`none`, default `first`) on `/api/respond`, `/api/understand`, `/api/speak`, and chunk fields `tts_lang`, `audio_pending`; MT one sentence per call (Telugu MT reordered sentences); spoken wording "products" and "shopping cart" (MT turned them into cricket matches and a car). Keys are cleaned of pasted quotes and a `Bearer ` prefix (the NVIDIA 401 "Invalid JWT serialization"). Smoke test feeds TTS audio back into ASR when no clip is given. 32 offline tests. Live Telugu turn: understand 4.5 s, reply audible after 3.2 s. |
 | 2026-10-11 | voice   | **Live voice loop** (`packages/voice-client`, `apps/voice`). Backend changes the live run asked for: `GET /audio/<lang>/<key>.wav` serves `baked_audio/`; LLM retries 503/429 up to 4 times (`LLM_ATTEMPTS`), Bhashini still once; MT calls are hedged after 1.5 s and chunk 1's TTS overlaps the remaining MT (Hindi search reply 13 s → 4 s); spoken search answer is shorter ("Here are the best 5 of 19 products." and "…, 4.2 stars, 2646 reviews." per option; the display keeps the long form); CORS default adds `http://localhost:5176`; the spoken budget (numbers.py) now wins over the LLM's, min == max keeps the ceiling, and `sort` is dropped for `relevance` or `rating` + `minRating`. No request/response shape changes. 41 offline tests. |
 | 2026-10-11 | backend | Baked all 21 fixed prompts (7 × te/hi/en, 22.05 kHz mono, 2–10 s) into `backend/baked_audio/` (git-ignored; re-run `python -m scripts.bake_prompts` to regenerate). |
+| 2026-10-11 | web     | **Contract (additive):** optional `lang` form field on `/api/understand` (`te`/`hi`/`en`) locks the session to the language the user chose in the website's settings; 400 for anything else. 42 offline tests. |
 
 ## 10. Known gaps and things to verify
 

@@ -128,9 +128,15 @@ async def understand(
     text: str | None = Form(None),
     capabilities: str | None = Form(None, description="Comma-separated intent names from the extension's hello_ack"),
     tts: TtsMode = Form("first", description="first | all | none (see BACKEND.md §4)"),
+    lang: str | None = Form(None, description="te | hi | en: the language the user chose; omit for automatic"),
 ):
     s = _session(session_id)
     s.tts = tts
+    if lang is not None:
+        if lang not in LANGS:
+            raise HTTPException(400, "lang must be te, hi or en")
+        # The user picked a language in settings: lock to it (only that ASR model runs, replies in it).
+        s.lang, s.lang_locked = lang, True
     if (audio is None) == (not (text and text.strip())):
         raise HTTPException(400, "send exactly one of audio or text")
     wav = await _read_upload(audio, "audio") if audio is not None else None
