@@ -11,7 +11,14 @@ import type {
   SaarathiClient,
   TaskResultPayload,
 } from '@saarathi/extension-client';
-import type { Earcons, LogEntry, PushToTalk, VoiceAgent } from '@saarathi/voice-client';
+import type {
+  Earcons,
+  Listener,
+  ListenerEvents,
+  LogEntry,
+  PushToTalk,
+  VoiceAgent,
+} from '@saarathi/voice-client';
 import { speechRate, type Settings } from '../settings';
 import {
   scriptLang,
@@ -36,6 +43,10 @@ export interface Voice {
   stop(): void;
   /** Typed input, a "You can say" phrase, or Yes / No. */
   say(text: string): void;
+  /** R: the last answer again, from its cached audio. */
+  repeat(): void;
+  /** Speaks an English line in the session language when nothing else is going on (the shortcut help). */
+  tell(textEn: string): void;
   apply(settings: Settings): void;
   destroy(): Promise<void>;
 }
@@ -48,6 +59,8 @@ export interface VoiceDeps {
   ptt: PushToTalk;
   earcons: Earcons;
   extension: Pick<SaarathiClient, 'isInstalled' | 'onStatus'>;
+  /** Hands-free: the microphone with voice detection. Made the first time hands-free is on. */
+  vad: (events: ListenerEvents) => Listener;
   dispatch: (e: Event) => void;
   /** Settings changed by voice ("slower", "Hindi"), to save and show. */
   onSettings: (patch: Partial<Settings>) => void;
@@ -135,6 +148,17 @@ export const TASK_PROBLEMS: Record<ClientErrorCode, Problem | null> = {
 };
 
 const LANG_NAME: Record<Lang, string> = { te: 'Telugu', hi: 'Hindi', en: 'English' };
+const STEP: Record<string, string> = {
+  llm_understand: 'Understand',
+  llm_respond: 'Write the answer',
+  llm_clean_product: 'Tidy the product details',
+  llm_reviews: 'Sum up the reviews',
+  llm_compare: 'Compare',
+  llm_similar: 'Pick similar ones',
+  llm_image: 'Describe the picture',
+  llm_ocr_clean: 'Tidy the text in the picture',
+  extension: 'Amazon',
+};
 /** Backend and extension stage names, as people say them. */
 export function stepLabel({ stage }: LogEntry): string {
   const [kind, a, b] = stage.split('_');
@@ -142,15 +166,14 @@ export function stepLabel({ stage }: LogEntry): string {
   if (kind === 'asr') return `Speech to text, ${lang(a)}`;
   if (kind === 'tts') return `Text to speech, ${lang(a)}`;
   if (kind === 'mt') return `${lang(a)} to ${lang(b)}`;
-  if (stage === 'llm_understand') return 'Understand';
-  if (stage === 'llm_respond') return 'Write the answer';
-  if (stage === 'extension') return 'Amazon';
-  return stage.replaceAll('_', ' ');
+  return STEP[stage] ?? stage.replaceAll('_', ' ');
 }
 
 const quantity = (q: unknown) => Math.min(5, Math.max(1, Math.round(Number(q)) || 1));
 
-export function connectVoice({ agent, ptt, earcons, extension, dispatch, onSettings }: VoiceDeps): Voice {
+export function connectVoice(deps: VoiceDeps): Voice {
+  const { agent, ptt, earcons, extension, dispatch, onSettings } = deps;
+  let started = false;
   let greeting = false;
   let greeted = false;
   let typed = false;
@@ -168,6 +191,14 @@ export function connectVoice({ agent, ptt, earcons, extension, dispatch, onSetti
   /** The last search's items and the last product read: what "the second one" or "it" refers to. */
   let items: Item[] = [];
   let product: ProductDetails | undefined;
+  /** The extension's stages this turn, for the behind-the-scenes timeline. */
+  let stages: string[] = [];
+  /** Hands-free is wanted (settings); `vad` listens while it is on. */
+  let handsfree = false;
+  let vad: Listener | undefined;
+  /** Voice detection heard the user start: the page shows "Listening". Esc while it does drops the utterance. */
+  let hearing = false;
+  let dropping = false;
 
   /** The item the backend's add-to-cart question is about, found the way the backend finds it. */
   function held(slots: Record<string, unknown>): Item | ProductDetails | undefined {
@@ -254,6 +285,7 @@ export function connectVoice({ agent, ptt, earcons, extension, dispatch, onSetti
       typed = false;
       found = [];
       failed = undefined;
+      stages = [];
       // Saying "Hindi" switches language; if one was chosen in settings, the setting follows the voice.
       if (chosen !== 'auto' && u.lang_locked && u.lang !== chosen) onSettings({ language: u.lang });
       const intent = u.understanding?.intent;
@@ -270,21 +302,31 @@ export function connectVoice({ agent, ptt, earcons, extension, dispatch, onSetti
     agent.on('log', ({ entries }) => {
       if (!current) return;
       current.steps.push(
-        ...entries.map((e): Step => ({
-          label: stepLabel(e),
-          ms: e.ms,
-          ...(e.detail && { detail: e.detail }),
-        })),
+        ...entries.map((e): Step => {
+          // The extension's step lists the stages it went through: "search_product: searching, ranking". Bhashini
+          // steps name their model by a bare id, which says nothing to a judge.
+          const detail =
+            e.stage === 'extension' && stages.length
+              ? `${e.detail}: ${stages.join(', ')}`
+              : e.detail && /^[0-9a-f]{24}$/.test(e.detail)
+                ? `Bhashini (model ${e.detail.slice(0, 6)}…)`
+                : e.detail;
+          return { label: stepLabel(e), ms: e.ms, ...(detail && { detail }) };
+        }),
       );
       log();
     }),
     agent.on('state', (s) => {
       if (!greeting && s === 'listening' && prev !== 'off' && prev !== 'listening') finishReply();
       prev = s;
+      // While Saarathi is busy (and maybe talking), it takes clearer speech to interrupt it.
+      vad?.setStrict(s !== 'listening');
     }),
-    agent.on('progress', (p) =>
-      dispatch({ type: 'PROGRESS', command: p.command, stage: p.stage, message: p.text, lang: p.lang }),
-    ),
+    agent.on('progress', (p) => {
+      dispatch({ type: 'PROGRESS', command: p.command, stage: p.stage, message: p.text, lang: p.lang });
+      const stage = p.stage.replaceAll('_', ' ');
+      if (!stages.includes(stage)) stages.push(stage);
+    }),
     agent.on('question', (q) => {
       if (!q) return dispatch({ type: 'HANDOFF_CLEARED' });
       if (q.kind === 'confirm_action') {
@@ -361,18 +403,66 @@ export function connectVoice({ agent, ptt, earcons, extension, dispatch, onSetti
   const backOnline = () => dispatch({ type: 'ONLINE' });
   const win = typeof window === 'undefined' ? undefined : window;
 
+  /** Hands-free: voice detection does what Space does in push to talk. */
+  const heard: ListenerEvents = {
+    onSpeechStart() {
+      // Talking wins, as with Space: Saarathi goes quiet (a question from Amazon stays open for this answer).
+      agent.hush();
+      hearing = true;
+      dispatch({ type: 'TALK_DOWN' });
+    },
+    onSpeech(wav) {
+      hearing = false;
+      if (dropping) return void (dropping = false); // Esc while the user was still talking
+      // Speech can end without a start when Saarathi stops talking mid-utterance (the detector relaxes).
+      dispatch({ type: 'TALK_DOWN' });
+      dispatch({ type: 'TALK_UP' });
+      void agent.sendAudio(wav);
+    },
+    onMisfire() {
+      if (hearing) dispatch({ type: 'STOP' });
+      hearing = dropping = false;
+    },
+  };
+
+  /**
+   * Opens the microphone the talk mode needs: voice detection (hands-free), or push to talk. Chrome asks for the
+   * microphone the first time, while the greeting plays.
+   */
+  async function listen() {
+    if (!handsfree) {
+      await vad?.pause();
+      dispatch({ type: 'HANDSFREE', on: false });
+      return ptt.open().catch(micFailed);
+    }
+    void ptt.close();
+    vad ??= deps.vad(heard);
+    try {
+      await vad.start();
+    } catch {
+      return micFailed(); // Space still works: it falls back to push to talk
+    }
+    if (!handsfree) return vad.pause(); // switched back meanwhile
+    vad.setStrict(agent.state !== 'listening');
+    dispatch({ type: 'HANDSFREE', on: true });
+    earcons.play('mic open');
+  }
+
   return {
     async start() {
+      started = true;
       dispatch({ type: 'START' });
       dispatch({ type: 'SUGGEST', phrases: FIRST });
       win?.addEventListener('offline', goneOffline);
       win?.addEventListener('online', backOnline);
       void extension.isInstalled().then((ok) => setExtension(ok ? 'connected' : 'missing'));
       off.push(extension.onStatus((s) => setExtension(s.connected ? 'connected' : 'reload')));
-      ptt.open().catch(micFailed); // Chrome asks for the microphone now, while the greeting plays
+      void listen();
       await agent.start();
     },
     talkDown() {
+      // Hands-free hears the user anyway: Space only silences Saarathi.
+      if (vad?.listening) return agent.hush();
       // Talking wins: the greeting, a reply or a running task stops (unless Amazon waits for this answer).
       agent.hush();
       dispatch({ type: 'TALK_DOWN' });
@@ -381,6 +471,7 @@ export function connectVoice({ agent, ptt, earcons, extension, dispatch, onSetti
       else ptt.open().then(() => ptt.begin(), micFailed);
     },
     talkUp() {
+      if (vad?.listening) return;
       const wav = ptt.end();
       dispatch({ type: 'TALK_UP' });
       if (wav) return void agent.sendAudio(wav);
@@ -391,6 +482,8 @@ export function connectVoice({ agent, ptt, earcons, extension, dispatch, onSetti
     stop() {
       agent.stop();
       ptt.cancel();
+      dropping = hearing;
+      hearing = false;
       dispatch({ type: 'STOP' });
     },
     say(text) {
@@ -399,6 +492,8 @@ export function connectVoice({ agent, ptt, earcons, extension, dispatch, onSetti
       dispatch({ type: 'TEXT', text: text.trim() });
       void agent.sendText(text);
     },
+    repeat: () => void agent.repeat(),
+    tell: (textEn) => void agent.say(textEn),
     apply(s) {
       chosen = s.language;
       applying = true;
@@ -407,7 +502,11 @@ export function connectVoice({ agent, ptt, earcons, extension, dispatch, onSetti
       agent.mode = { simpler: s.simpler, ageing: s.ageing };
       agent.voice = s.voice;
       agent.language = s.language === 'auto' ? undefined : s.language;
+      agent.quiet = s.srReadsReplies;
       earcons.volume = s.earconVolume;
+      if (handsfree === (s.talkMode === 'handsfree')) return;
+      handsfree = !handsfree;
+      if (started) void listen();
     },
     async destroy() {
       off.forEach((f) => f());
@@ -415,6 +514,7 @@ export function connectVoice({ agent, ptt, earcons, extension, dispatch, onSetti
       win?.removeEventListener('online', backOnline);
       await agent.destroy();
       await ptt.close();
+      await vad?.destroy();
     },
   };
 }

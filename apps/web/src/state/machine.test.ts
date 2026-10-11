@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   SPEC,
   canHandle,
+  specFor,
   initialState,
   reduce,
   trackFor,
@@ -206,5 +207,28 @@ describe('state machine', () => {
     // The same stage in another command's track: opening the cart is not opening a search.
     expect(track('get_cart', 'opening_site')[0]).toEqual({ label: 'Opening your cart', status: 'now' });
     expect(workingWord('get_product_details')).toBe('Reading the product…');
+  });
+
+  it('keeps what Saarathi said since the user last spoke, for the screen reader', () => {
+    const line = { text: 'One.', lang: 'en' as const };
+    const s = run(
+      [
+        { type: 'SPEAK', line, index: 1, total: 2 },
+        { type: 'SPEAK', line: { ...line, text: 'Two.' }, index: 2, total: 2 },
+      ],
+      working,
+    );
+    expect(s.said.map((l) => l.text)).toEqual(['One.', 'Two.']);
+    // Still there after the reply (R repeats add to it), cleared when the user talks or types.
+    expect(run([{ type: 'REPLY_DONE' }], s).said).toHaveLength(2);
+    expect(run([{ type: 'REPLY_DONE' }, { type: 'TALK_DOWN' }], s).said).toEqual([]);
+    expect(run([{ type: 'REPLY_DONE' }, { type: 'TEXT', text: 'hi' }], s).said).toEqual([]);
+  });
+
+  it('words the talk key for hands-free, where talking needs no key', () => {
+    expect(run([{ type: 'HANDSFREE', on: true }], initialState).handsfree).toBe(true);
+    expect(specFor('idle', false).key).toBe('Hold Space to talk');
+    expect(specFor('idle', true)).toMatchObject({ key: 'Listening for your voice', announce: 'Ready' });
+    expect(specFor('working', true)).toEqual(SPEC.working);
   });
 });

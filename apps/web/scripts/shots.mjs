@@ -31,7 +31,9 @@ const STATES = [
   'error',
   'missing',
   'offline',
+  'handsfree',
   'panel',
+  'help',
   'settings',
 ];
 const WIDTHS = [1440, 1024, 390];

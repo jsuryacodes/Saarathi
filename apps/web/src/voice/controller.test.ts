@@ -3,6 +3,8 @@ import type {
   AgentEvents,
   AgentState,
   Earcon,
+  Listener,
+  ListenerEvents,
   PushToTalk,
   UnderstandResponse,
   VoiceAgent,
@@ -37,6 +39,7 @@ function fakeAgent() {
     mode: { simpler: false, ageing: false },
     voice: 'female',
     language: undefined,
+    quiet: false,
     on(event: string, cb: (e: never) => void) {
       (handlers.get(event) ?? handlers.set(event, new Set()).get(event)!).add(cb);
       return () => void handlers.get(event)?.delete(cb);
@@ -58,7 +61,12 @@ function fakeAgent() {
   return { agent: agent as unknown as VoiceAgent & typeof agent, emit };
 }
 
-function setup({ clip = new Blob(['RIFF']) as Blob | null, mic = true, installed = true } = {}) {
+function setup({
+  clip = new Blob(['RIFF']) as Blob | null,
+  mic = true,
+  installed = true,
+  vadWorks = true,
+} = {}) {
   const { agent, emit } = fakeAgent();
   const ptt = {
     ready: true,
@@ -75,6 +83,18 @@ function setup({ clip = new Blob(['RIFF']) as Blob | null, mic = true, installed
     isInstalled: vi.fn(async () => installed),
     onStatus: vi.fn((cb: (s: StatusPayload) => void) => ((status = cb), () => {})),
   };
+  // Hands-free: the voice detector, and what it tells the controller.
+  let hears: ListenerEvents | undefined;
+  const vad = {
+    listening: false as boolean,
+    start: vi.fn(async () => {
+      if (!vadWorks) throw new Error('NotAllowedError');
+      vad.listening = true;
+    }),
+    pause: vi.fn(async () => void (vad.listening = false)),
+    setStrict: vi.fn(),
+    destroy: vi.fn(async () => {}),
+  } satisfies Listener;
   const events: Event[] = [];
   const saved: Partial<Settings>[] = [];
   const voice = connectVoice({
@@ -82,12 +102,14 @@ function setup({ clip = new Blob(['RIFF']) as Blob | null, mic = true, installed
     ptt,
     earcons,
     extension,
+    vad: (e) => ((hears = e), vad),
     dispatch: (e) => events.push(e),
     onSettings: (p) => saved.push(p),
   });
   const types = () => events.map((e) => e.type);
   const setStatus = (connected: boolean) => status({ connected, busy: false, agentTabOpen: false });
-  return { voice, agent, emit, ptt, heard, events, types, saved, extension, setStatus };
+  const user = () => hears!;
+  return { voice, agent, emit, ptt, heard, events, types, saved, extension, setStatus, vad, user };
 }
 
 const understood = (u: Partial<UnderstandResponse>): UnderstandResponse => ({
@@ -418,10 +440,104 @@ describe('voice controller', () => {
     expect(agent.say).toHaveBeenCalledTimes(2);
   });
 
+  it('hands-free: voice detection replaces Space, and Space only silences Saarathi', async () => {
+    const { voice, agent, ptt, vad, user, heard, events, types } = setup();
+    voice.apply({ ...DEFAULTS, talkMode: 'handsfree' });
+    await voice.start();
+    await vi.waitFor(() => expect(events).toContainEqual({ type: 'HANDSFREE', on: true }));
+    expect(vad.start).toHaveBeenCalled();
+    expect(ptt.open).not.toHaveBeenCalled();
+    expect(heard).toEqual(['mic open']);
+    events.length = 0;
+
+    // The user talks over Saarathi: it goes quiet at once, and the clip is sent when they pause.
+    user().onSpeechStart();
+    expect(agent.hush).toHaveBeenCalledTimes(1);
+    const wav = new Blob(['RIFF']);
+    user().onSpeech(wav, 1.2);
+    expect(agent.sendAudio).toHaveBeenCalledWith(wav);
+    expect(types()).toEqual(['TALK_DOWN', 'TALK_DOWN', 'TALK_UP']);
+
+    // Space: silence, no recording.
+    voice.talkDown();
+    voice.talkUp();
+    expect(agent.hush).toHaveBeenCalledTimes(2);
+    expect(ptt.begin).not.toHaveBeenCalled();
+    expect(agent.sendAudio).toHaveBeenCalledTimes(1);
+  });
+
+  it('hands-free: Esc while the user talks drops what they said', async () => {
+    const { voice, agent, user, events } = setup();
+    voice.apply({ ...DEFAULTS, talkMode: 'handsfree' });
+    await voice.start();
+    await vi.waitFor(() => expect(events).toContainEqual({ type: 'HANDSFREE', on: true }));
+    user().onSpeechStart();
+    voice.stop();
+    user().onSpeech(new Blob(['RIFF']), 1);
+    expect(agent.sendAudio).not.toHaveBeenCalled();
+    expect(events.at(-1)).toEqual({ type: 'STOP' });
+    user().onSpeech(new Blob(['RIFF']), 1); // the next one goes through
+    expect(agent.sendAudio).toHaveBeenCalledTimes(1);
+  });
+
+  it('hands-free: needs clearer speech to interrupt while Saarathi is busy', async () => {
+    const { voice, emit, vad, events } = setup();
+    voice.apply({ ...DEFAULTS, talkMode: 'handsfree' });
+    await voice.start();
+    await vi.waitFor(() => expect(events).toContainEqual({ type: 'HANDSFREE', on: true }));
+    emit('state', 'speaking');
+    expect(vad.setStrict).toHaveBeenLastCalledWith(true);
+    emit('state', 'listening');
+    expect(vad.setStrict).toHaveBeenLastCalledWith(false);
+  });
+
+  it('switches talk mode mid-session, and falls back to push to talk if the detector fails', async () => {
+    const { voice, vad, ptt, events } = setup();
+    await voice.start();
+    expect(ptt.open).toHaveBeenCalledTimes(1);
+    voice.apply({ ...DEFAULTS, talkMode: 'handsfree' });
+    await vi.waitFor(() => expect(events).toContainEqual({ type: 'HANDSFREE', on: true }));
+    expect(ptt.close).toHaveBeenCalled();
+    voice.apply({ ...DEFAULTS, talkMode: 'push' });
+    await vi.waitFor(() => expect(events.at(-1)).toEqual({ type: 'HANDSFREE', on: false }));
+    expect(vad.pause).toHaveBeenCalled();
+    expect(ptt.open).toHaveBeenCalledTimes(2);
+
+    const broken = setup({ vadWorks: false });
+    broken.voice.apply({ ...DEFAULTS, talkMode: 'handsfree' });
+    await broken.voice.start();
+    await vi.waitFor(() => expect(broken.events).toContainEqual({ type: 'FAIL', problem: MIC }));
+    broken.voice.talkDown(); // Space records instead
+    expect(broken.ptt.begin).toHaveBeenCalled();
+  });
+
+  it('lists the extension’s stages in its behind-the-scenes step', () => {
+    const { emit, events } = setup();
+    emit('understood', understood({ understanding: intent('search') }));
+    for (const stage of ['searching', 'reading_results', 'reading_results', 'ranking'] as const)
+      emit('progress', { stage, message: '', command: 'search_product', text: '', lang: 'en' });
+    emit('log', { turn: 1, entries: [{ stage: 'extension', ms: 6300, detail: 'search_product' }] });
+    const log = events.filter((e) => e.type === 'LOG').at(-1) as Extract<Event, { type: 'LOG' }>;
+    expect(log.turn.steps).toEqual([
+      { label: 'Amazon', ms: 6300, detail: 'search_product: searching, reading results, ranking' },
+    ]);
+  });
+
+  it('lets the screen reader read replies: Saarathi goes quiet; R repeats; help is spoken', () => {
+    const { voice, agent } = setup();
+    voice.apply({ ...DEFAULTS, srReadsReplies: true });
+    expect(agent.quiet).toBe(true);
+    voice.repeat();
+    expect(agent.repeat).toHaveBeenCalled();
+    voice.tell('Hold Space and talk.');
+    expect(agent.say).toHaveBeenCalledWith('Hold Space and talk.');
+  });
+
   it('names pipeline steps the way people say them', () => {
     expect(stepLabel({ stage: 'mt_en_hi', ms: 1 })).toBe('English to Hindi');
     expect(stepLabel({ stage: 'tts_te', ms: 1 })).toBe('Text to speech, Telugu');
     expect(stepLabel({ stage: 'extension', ms: 1 })).toBe('Amazon');
     expect(stepLabel({ stage: 'llm_respond', ms: 1 })).toBe('Write the answer');
+    expect(stepLabel({ stage: 'llm_clean_product', ms: 1 })).toBe('Tidy the product details');
   });
 });

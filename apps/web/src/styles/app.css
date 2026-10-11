@@ -561,6 +561,24 @@ h2,
   background: var(--bg);
 }
 
+/* ─── Keyboard shortcuts ─────────────────────────────────────────────────── */
+
+#keys-body {
+  display: grid;
+  gap: 1.5rem;
+  max-width: 46rem;
+}
+.keylist div {
+  display: grid;
+  grid-template-columns: 6.5rem minmax(0, 1fr);
+  gap: 1rem;
+  padding-block: 0.6rem;
+  border-bottom: 1px solid var(--rule);
+}
+.keylist dt {
+  font-weight: 600;
+}
+
 /* ─── Behind the scenes ──────────────────────────────────────────────────── */
 
 .disclose {
