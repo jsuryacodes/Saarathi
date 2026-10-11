@@ -127,7 +127,7 @@ SearchResult   = { query, filters, totalSeen, totalAfterFilter, pagesRead, items
 ProductDetails = { asin, title, spokenTitle, price, mrp?, rating?, reviewCount?, availability?,
                    inStock, seller?, bullets: string[] /* ≤6 */, specs: Record<string,string> /* ≤15 */, url }
 CartResult     = { asin, title, quantity, added, cartCount?, subtotal? }          // add_to_cart
-CartContents   = { cartCount?, subtotal?, items: { asin?, title, quantity?, price }[] }  // get_cart
+CartContents   = { cartCount?, subtotal?, items: { asin?, title, spokenTitle?, quantity?, price }[] }  // get_cart
 ReviewsResult  = { asin, title, spokenTitle, rating?, reviewCount?,
                    histogram: { stars, percent }[] | null,        // 5 down to 1
                    customersSay: string | null,                   // Amazon's AI summary of the reviews

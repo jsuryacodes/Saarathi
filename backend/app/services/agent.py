@@ -718,7 +718,7 @@ def _respond_removed(session, data):
 def _respond_cart(session, data):
     items = data.get("items") or [] if isinstance(data, dict) else []
     session.last_cart = [
-        {"rank": n, "asin": i["asin"], "title": i.get("title") or "item"}
+        {"rank": n, "asin": i["asin"], "title": i.get("spokenTitle") or i.get("title") or "item"}
         for n, i in enumerate(items, 1) if isinstance(i, dict) and i.get("asin")
     ]
     if not items:

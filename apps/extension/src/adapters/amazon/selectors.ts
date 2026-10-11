@@ -173,6 +173,12 @@ export const CART = {
     '[data-action="delete"] input',
   ],
   rowPrice: ['.sc-product-price', '.apex-price-to-pay-value .a-offscreen', '.a-price .a-offscreen'],
+  /**
+   * Every row carries a hidden "… was removed from Shopping Cart" message. After Delete, Amazon shows it in place and
+   * keeps the row and its data-asin (seen live), so a live page lists removed items until it is reloaded.
+   */
+  rowRemovedMsg: ['.sc-list-item-removed-msg', '[data-feature-id="delete-success-message"]'],
+  rowContent: ['.sc-list-item-content'],
 } as const;
 
 export const DETECT = {

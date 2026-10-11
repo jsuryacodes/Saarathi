@@ -34,7 +34,7 @@ export const removeFromCart: IntentHandler<'remove_from_cart'> = async ({ asin }
       },
       summary: "That product isn't in your cart, so I didn't remove anything.",
     };
-  const name = spokenTitle(item.title);
+  const name = item.spokenTitle ?? spokenTitle(item.title);
 
   const answer = await ctx.askUser({
     kind: 'confirm_action',
@@ -51,12 +51,16 @@ export const removeFromCart: IntentHandler<'remove_from_cart'> = async ({ asin }
     log('info', 'remove reply lost to navigation', { taskId: ctx.taskId, error: String(e) });
   });
 
-  // Amazon updates the cart in place (or reloads it). Done when the product is no longer an active row.
+  // Done when Amazon's cart no longer has it. Checked on a freshly fetched cart page: the live page keeps the removed
+  // row (showing "was removed") until it reloads, which once made a successful removal look like a failure.
+  const gone = (p?: CartPage) => (p?.cart && !p.cart.items.some((i) => i.asin === asin) ? p.cart : undefined);
   const after = await waitFor(
-    async () => {
-      const p = await read(tabId).catch(() => undefined);
-      return p?.cart && !p.cart.items.some((i) => i.asin === asin) ? p.cart : undefined;
-    },
+    async () =>
+      gone(
+        await sendToTab<CartPage>(tabId, { cmd: 'fetchCart', timeoutMs: TIMEOUTS.pageFetch }).catch(
+          () => undefined,
+        ),
+      ) ?? gone(await read(tabId).catch(() => undefined)),
     { timeoutMs: TIMEOUTS.cartVerify, signal: ctx.signal, timeoutMessage: '' },
   ).catch((e: unknown) => {
     if (e instanceof TaskError && e.code === 'TIMEOUT')

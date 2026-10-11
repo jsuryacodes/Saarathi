@@ -258,6 +258,8 @@ export const CartContents = z.object({
     z.object({
       asin: Asin.optional(),
       title: z.string(),
+      /** Short and voice-friendly, like Item.spokenTitle. */
+      spokenTitle: z.string().optional(),
       quantity: z.number().int().positive().optional(),
       price: Price.nullable(),
     }),

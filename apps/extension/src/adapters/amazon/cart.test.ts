@@ -11,6 +11,7 @@ import {
   dismissAddOns,
   maxQuantity,
   parseCart,
+  removedInPlace,
 } from './cart';
 import { detectPage } from './detect';
 import { loadFixture } from './fixtures';
@@ -148,5 +149,35 @@ describe('clickRemoveFromCart', () => {
     const click = vi.spyOn(document.querySelector('input')!, 'click');
     expect(() => clickRemoveFromCart(document, 'B0FN7QTRPY')).toThrow(/checkout/);
     expect(click).not.toHaveBeenCalled();
+  });
+});
+
+describe('removedInPlace (live: Amazon keeps a deleted row and shows "was removed" in it)', () => {
+  const row = (msgShown: boolean) => {
+    document.body.innerHTML = `
+      <div class="a-row sc-list-item" data-asin="B0FN7QTRPY" data-itemtype="active" data-producttitle="Caruso Italy Handkerchief, Pack of 6">
+        <div class="sc-list-item-removed-msg">Caruso Italy Handkerchief was removed from Shopping Cart.</div>
+        <div class="sc-list-item-content">…</div>
+      </div>`;
+    const el = document.querySelector('.sc-list-item')!;
+    vi.spyOn(el.querySelector('.sc-list-item-removed-msg')!, 'checkVisibility').mockReturnValue(msgShown);
+    vi.spyOn(el.querySelector('.sc-list-item-content')!, 'checkVisibility').mockReturnValue(!msgShown);
+    return el;
+  };
+
+  it('a row showing its "was removed" message is not in the cart any more', () => {
+    expect(removedInPlace(row(true))).toBe(true);
+    expect(parseCart(document).items).toEqual([]);
+  });
+
+  it('a normal row is', () => {
+    expect(removedInPlace(row(false))).toBe(false);
+    expect(parseCart(document).items).toMatchObject([
+      {
+        asin: 'B0FN7QTRPY',
+        title: 'Caruso Italy Handkerchief, Pack of 6',
+        spokenTitle: 'Caruso Italy Handkerchief',
+      },
+    ]);
   });
 });
