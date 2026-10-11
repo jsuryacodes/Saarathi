@@ -6,6 +6,7 @@
 import type { Item } from '@saarathi/extension-client';
 import { initialState, type AppState, type Lang, type Line, type PipelineTurn } from '../state/machine';
 import { EXTENSION_MISSING, OFFLINE, TASK_PROBLEMS } from '../voice/controller';
+import { NO_MODES, type Modes } from '../modes';
 
 export const STATES = [
   'start',
@@ -24,6 +25,11 @@ export const STATES = [
   'offline',
   'panel',
   'settings',
+  // Shopping modes (modes.ts)
+  'choosing',
+  'easy',
+  'guided',
+  'guided-compare',
 ] as const;
 export type DevState = (typeof STATES)[number];
 
@@ -123,7 +129,7 @@ const ITEMS: Item[] = [
 export function fixture(
   name: DevState,
   lang: Lang,
-): { state: AppState; panel?: boolean; settings?: boolean } {
+): { state: AppState; panel?: boolean; settings?: boolean; modes?: Modes } {
   const L = (key: Key): Line =>
     lang === 'en' ? { text: LINES.en[key], lang } : { text: LINES[lang][key], textEn: LINES.en[key], lang };
   const found: Line = {
@@ -162,7 +168,64 @@ export function fixture(
     pipeline: [pipeline],
   };
 
+  const compareTable = {
+    caption: 'Redmi 13 5G and Motorola G57 Power 5G',
+    columns: ['', 'Redmi 13 5G', 'Motorola G57 Power 5G'],
+    rows: [
+      ['Price', '₹13,999', '₹14,999'],
+      ['Rating', '4.2 from 5,400 reviews', '4.2 from 1,248 reviews'],
+      ['Memory', '6 GB RAM, 128 GB', '8 GB RAM, 128 GB'],
+      ['Battery', '5,030 mAh', '7,000 mAh'],
+      ['In stock', 'Yes', 'Yes'],
+    ],
+  };
+
   switch (name) {
+    case 'choosing':
+      return {
+        state: {
+          ...base,
+          phase: 'greeting',
+          langLocked: false,
+          choosing: true,
+          caption: {
+            text: 'Welcome to Saarathi. How would you like to shop? You can choose more than one.',
+            lang: 'en',
+            who: 'saarathi',
+          },
+          results: undefined,
+          turns: [],
+          pipeline: [],
+          suggestions: ['One', 'Two and three', 'All three'],
+        },
+        modes: { ...NO_MODES, voice: true, guided: true },
+      };
+    case 'easy':
+      return {
+        state: { ...base, micOn: true, lastIntent: 'search' },
+        modes: { ...NO_MODES, voice: true, motor: true },
+      };
+    case 'guided':
+      return {
+        state: {
+          ...base,
+          lastIntent: 'search',
+          results: { kind: 'list', heading: 'Results for phone under ₹15,000', items: ITEMS.slice(0, 3) },
+        },
+        modes: { ...NO_MODES, guided: true },
+      };
+    case 'guided-compare':
+      return {
+        state: {
+          ...base,
+          micOn: true,
+          lastIntent: 'compare',
+          caption: { ...L('compare'), who: 'saarathi' },
+          results: { kind: 'table', heading: 'Comparing 2 phones', table: compareTable },
+          suggestions: ['Add the first one to my cart', 'Tell me more about the Motorola', 'Repeat that'],
+        },
+        modes: { ...NO_MODES, guided: true, motor: true },
+      };
     case 'start':
       return { state: { ...initialState, extension: 'connected' } };
     case 'greeting':

@@ -58,7 +58,12 @@ function fakeAgent() {
   return { agent: agent as unknown as VoiceAgent & typeof agent, emit };
 }
 
-function setup({ clip = new Blob(['RIFF']) as Blob | null, mic = true, installed = true } = {}) {
+function setup({
+  clip = new Blob(['RIFF']) as Blob | null,
+  mic = true,
+  installed = true,
+  chooseModes = false,
+} = {}) {
   const { agent, emit } = fakeAgent();
   const ptt = {
     ready: true,
@@ -77,6 +82,7 @@ function setup({ clip = new Blob(['RIFF']) as Blob | null, mic = true, installed
   };
   const events: Event[] = [];
   const saved: Partial<Settings>[] = [];
+  const modes: string[][] = [];
   const voice = connectVoice({
     agent,
     ptt,
@@ -84,10 +90,12 @@ function setup({ clip = new Blob(['RIFF']) as Blob | null, mic = true, installed
     extension,
     dispatch: (e) => events.push(e),
     onSettings: (p) => saved.push(p),
+    chooseModes,
+    onModes: (m) => modes.push(m),
   });
   const types = () => events.map((e) => e.type);
   const setStatus = (connected: boolean) => status({ connected, busy: false, agentTabOpen: false });
-  return { voice, agent, emit, ptt, heard, events, types, saved, extension, setStatus };
+  return { voice, agent, emit, ptt, heard, events, types, saved, modes, extension, setStatus };
 }
 
 const understood = (u: Partial<UnderstandResponse>): UnderstandResponse => ({
@@ -196,6 +204,7 @@ describe('voice controller', () => {
       'TALK_UP',
       'HEARD',
       'LANG',
+      'INTENT',
       'SUGGEST',
       'LOG',
       'LOG',
@@ -254,7 +263,7 @@ describe('voice controller', () => {
       'understood',
       understood({ transcripts: { typed: 'earphones under 2000' }, understanding: intent('search', 'x') }),
     );
-    expect(types()).toEqual(['TEXT', 'LANG', 'SUGGEST']);
+    expect(types()).toEqual(['TEXT', 'LANG', 'INTENT', 'SUGGEST']);
   });
 
   it('shows the backend being unreachable as offline', () => {
@@ -423,5 +432,76 @@ describe('voice controller', () => {
     expect(stepLabel({ stage: 'tts_te', ms: 1 })).toBe('Text to speech, Telugu');
     expect(stepLabel({ stage: 'extension', ms: 1 })).toBe('Amazon');
     expect(stepLabel({ stage: 'llm_respond', ms: 1 })).toBe('Write the answer');
+  });
+
+  describe('shopping modes', () => {
+    it('opens with the choice, takes a spoken one, and starts shopping', async () => {
+      const { voice, agent, emit, events, modes } = setup({ chooseModes: true });
+      await voice.start();
+      expect(agent.greetingKey).toBe('choose_modes');
+      expect(agent.expect).toBe('modes');
+      expect(events).toContainEqual({ type: 'CHOOSING', on: true });
+      expect(events).toContainEqual({ type: 'SUGGEST', phrases: ['One', 'Two and three', 'All three'] });
+
+      emit(
+        'understood',
+        understood({ understanding: intent('choose_modes', 'ఒకటి మూడు', { modes: ['voice', 'guided'] }) }),
+      );
+      expect(modes).toEqual([['voice', 'guided']]);
+      expect(agent.expect).toBeUndefined();
+      expect(agent.greetingKey).toBe('greeting');
+      expect(events.at(-2)).toEqual({ type: 'CHOOSING', on: false });
+    });
+
+    it('a product request ends the choice with what is ticked, a question does not', async () => {
+      const { voice, agent, emit, modes, events } = setup({ chooseModes: true });
+      await voice.start();
+      emit('understood', understood({ understanding: intent('help') }));
+      expect(agent.expect).toBe('modes');
+      emit('understood', understood({ understanding: intent('search') }));
+      expect(agent.expect).toBeUndefined();
+      expect(modes).toEqual([]);
+      expect(events.filter((e) => e.type === 'CHOOSING')).toEqual([
+        { type: 'CHOOSING', on: true },
+        { type: 'CHOOSING', on: false },
+      ]);
+    });
+
+    it('"Start shopping" sends the ticked numbers, so the backend confirms them in the user language', async () => {
+      const { voice, agent, emit, events } = setup({ chooseModes: true });
+      await voice.start();
+      voice.finishChoosing(['motor', 'guided']);
+      expect(agent.sendText).toHaveBeenCalledWith('2 and 3');
+      expect(events).toContainEqual({ type: 'TEXT', text: '2 and 3' });
+      expect(agent.expect).toBe('modes'); // still choosing until the backend answers
+      emit(
+        'understood',
+        understood({ understanding: intent('choose_modes', '2 and 3', { modes: ['motor', 'guided'] }) }),
+      );
+      expect(agent.expect).toBeUndefined();
+      voice.finishChoosing([]);
+      expect(agent.sendText).toHaveBeenCalledTimes(1); // closed: nothing more is sent
+    });
+
+    it('with no server, shopping starts with what is ticked', async () => {
+      const { voice, agent, emit, events } = setup({ chooseModes: true });
+      await voice.start();
+      emit('error', { kind: 'offline', message: 'Cannot reach the Saarathi server.' });
+      expect(agent.expect).toBeUndefined();
+      expect(events).toContainEqual({ type: 'CHOOSING', on: false });
+    });
+
+    it('hands-free switches the microphone on, and the key pauses and resumes it', async () => {
+      const { voice, agent, emit, events } = setup();
+      voice.apply({ ...DEFAULTS, talkMode: 'handsfree' });
+      expect(agent.setListening).toHaveBeenLastCalledWith(true);
+      emit('listening', true);
+      expect(events).toContainEqual({ type: 'MIC', on: true });
+      voice.toggleListening();
+      expect(agent.setListening).toHaveBeenLastCalledWith(false);
+      voice.apply({ ...DEFAULTS, talkMode: 'push' });
+      expect(agent.setListening).toHaveBeenLastCalledWith(false);
+      expect(events.at(-1)).toEqual({ type: 'MIC', on: undefined });
+    });
   });
 });

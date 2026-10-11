@@ -98,6 +98,12 @@ export interface AppState {
   lang: Lang;
   langLocked: boolean;
   extension: 'checking' | 'connected' | 'missing' | 'reload';
+  /** The shopping-mode choice is on screen (start of the session, until chosen or a request is made). */
+  choosing?: boolean;
+  /** Hands-free: the microphone listens by itself (true) or is paused (false). Undefined in push to talk. */
+  micOn?: boolean;
+  /** The last thing the user asked (backend intent): where the purchase guide is. */
+  lastIntent?: string;
 }
 
 export type Event =
@@ -123,6 +129,9 @@ export type Event =
   | { type: 'LANG'; lang: Lang; locked: boolean }
   | { type: 'EXTENSION'; status: AppState['extension'] }
   | { type: 'LOG'; turn: PipelineTurn }
+  | { type: 'CHOOSING'; on: boolean }
+  | { type: 'MIC'; on: boolean | undefined }
+  | { type: 'INTENT'; intent: string }
   | { type: 'DEV_SET'; state: AppState };
 
 /** Every phase after Start (nothing happens before the click that unlocks audio and the microphone). */
@@ -244,6 +253,12 @@ function update(state: AppState, e: Event): Partial<AppState> {
       return { extension: e.status };
     case 'LOG':
       return { pipeline: [...state.pipeline.filter((t) => t.n !== e.turn.n), e.turn] };
+    case 'CHOOSING':
+      return { choosing: e.on };
+    case 'MIC':
+      return { micOn: e.on };
+    case 'INTENT':
+      return { lastIntent: e.intent };
     default:
       return {};
   }

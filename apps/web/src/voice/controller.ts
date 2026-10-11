@@ -11,7 +11,8 @@ import type {
   SaarathiClient,
   TaskResultPayload,
 } from '@saarathi/extension-client';
-import type { Earcons, LogEntry, PushToTalk, VoiceAgent } from '@saarathi/voice-client';
+import type { Earcons, LogEntry, PushToTalk, ShoppingMode, VoiceAgent } from '@saarathi/voice-client';
+import { MODE_OPTIONS } from '../modes';
 import { speechRate, type Settings } from '../settings';
 import {
   scriptLang,
@@ -36,12 +37,19 @@ export interface Voice {
   stop(): void;
   /** Typed input, a "You can say" phrase, or Yes / No. */
   say(text: string): void;
+  /** The "Start shopping" click on the shopping-mode choice: close it and say what was chosen. */
+  finishChoosing(modes: ShoppingMode[]): void;
+  /** Hands-free: pause or resume the always-on microphone (the talk key's tap). */
+  toggleListening(): void;
   apply(settings: Settings): void;
   destroy(): Promise<void>;
 }
 
 /** What the page's controls can do. */
-export type Actions = Pick<Voice, 'talkDown' | 'talkUp' | 'stop' | 'say'>;
+export type Actions = Pick<
+  Voice,
+  'talkDown' | 'talkUp' | 'stop' | 'say' | 'finishChoosing' | 'toggleListening'
+>;
 
 export interface VoiceDeps {
   agent: VoiceAgent;
@@ -51,9 +59,17 @@ export interface VoiceDeps {
   dispatch: (e: Event) => void;
   /** Settings changed by voice ("slower", "Hindi"), to save and show. */
   onSettings: (patch: Partial<Settings>) => void;
+  /** Start every session with the shopping-mode choice (modes.ts). */
+  chooseModes?: boolean;
+  /** The modes the user said ("one and three"); [] = "done", keep what is ticked. */
+  onModes?: (modes: ShoppingMode[]) => void;
 }
 
 const FIRST = ['Phones under 15,000', 'Earphones under 2,000', 'What can you do?'];
+/** While choosing shopping modes: answers the backend reads in code (backend/app/services/modes.py). */
+const CHOOSE = ['One', 'Two and three', 'All three'];
+/** Intents that don't end the mode choice: the user is still deciding. Any other request does (with what's ticked). */
+const STILL_CHOOSING = ['clarify', 'repeat', 'help', 'set_speed', 'change_language', 'explain_simpler'];
 const SUGGESTIONS: Record<string, string[]> = {
   search: ['Tell me more about the second one', 'Compare the first two', 'Slower'],
   similar: ['Tell me more about the first one', 'Compare the first two', 'Repeat that'],
@@ -150,7 +166,12 @@ export function stepLabel({ stage }: LogEntry): string {
 
 const quantity = (q: unknown) => Math.min(5, Math.max(1, Math.round(Number(q)) || 1));
 
-export function connectVoice({ agent, ptt, earcons, extension, dispatch, onSettings }: VoiceDeps): Voice {
+export function connectVoice(deps: VoiceDeps): Voice {
+  const { agent, ptt, earcons, extension, dispatch, onSettings } = deps;
+  let choosing = false;
+  /** Hands-free (talk mode), and whether its microphone is listening now. */
+  let handsfree = false;
+  let micOn = false;
   let greeting = false;
   let greeted = false;
   let typed = false;
@@ -181,6 +202,16 @@ export function connectVoice({ agent, ptt, earcons, extension, dispatch, onSetti
     ...(p.price && { price: p.price.display }),
     quantity: quantity(q),
   });
+
+  /** The choice is made, by voice, by click, or by simply asking for something: shopping starts. */
+  function endChoosing() {
+    if (!choosing) return;
+    choosing = false;
+    agent.expect = undefined;
+    agent.greetingKey = 'greeting';
+    dispatch({ type: 'CHOOSING', on: false });
+    dispatch({ type: 'SUGGEST', phrases: FIRST });
+  }
 
   function setExtension(s: AppState['extension']) {
     ext = s;
@@ -257,6 +288,12 @@ export function connectVoice({ agent, ptt, earcons, extension, dispatch, onSetti
       // Saying "Hindi" switches language; if one was chosen in settings, the setting follows the voice.
       if (chosen !== 'auto' && u.lang_locked && u.lang !== chosen) onSettings({ language: u.lang });
       const intent = u.understanding?.intent;
+      if (intent) dispatch({ type: 'INTENT', intent });
+      if (choosing && intent === 'choose_modes') {
+        const modes = (u.understanding!.slots.modes as ShoppingMode[] | undefined) ?? [];
+        deps.onModes?.(modes);
+        endChoosing();
+      } else if (choosing && intent && !STILL_CHOOSING.includes(intent)) endChoosing();
       if (intent && SUGGESTIONS[intent]) dispatch({ type: 'SUGGEST', phrases: SUGGESTIONS[intent] });
       current = { n: ++turns, heard, steps: [], pairs: [] };
       // The backend holds a cart add behind its gate and asks: show the item with Yes / No while it asks.
@@ -339,7 +376,9 @@ export function connectVoice({ agent, ptt, earcons, extension, dispatch, onSetti
     agent.on('rate', (r) => {
       if (!applying) onSettings({ speed: r }); // "slower" / "faster", said out loud
     }),
-    agent.on('error', (e) =>
+    agent.on('error', (e) => {
+      // No server: the choice can't be confirmed, so shopping starts with what is ticked (already applied).
+      endChoosing();
       dispatch(
         e.kind === 'offline'
           ? { type: 'OFFLINE', problem: OFFLINE }
@@ -351,10 +390,22 @@ export function connectVoice({ agent, ptt, earcons, extension, dispatch, onSetti
                 action: 'retry',
               },
             },
-      ),
-    ),
+      );
+    }),
     agent.on('lang', ({ lang, locked }) => dispatch({ type: 'LANG', lang, locked })),
+    agent.on('listening', (on) => {
+      micOn = on;
+      if (handsfree) dispatch({ type: 'MIC', on });
+    }),
   ];
+
+  /** Typed input, a "You can say" phrase, Yes / No, or the clicked mode choice: a turn with `text`. */
+  function sayText(text: string) {
+    if (!text.trim()) return;
+    typed = true;
+    dispatch({ type: 'TEXT', text: text.trim() });
+    void agent.sendText(text);
+  }
 
   const micFailed = () => dispatch({ type: 'FAIL', problem: MIC });
   const goneOffline = () => dispatch({ type: 'OFFLINE', problem: OFFLINE });
@@ -364,7 +415,14 @@ export function connectVoice({ agent, ptt, earcons, extension, dispatch, onSetti
   return {
     async start() {
       dispatch({ type: 'START' });
-      dispatch({ type: 'SUGGEST', phrases: FIRST });
+      if (deps.chooseModes) {
+        // Every session starts with the shopping-mode choice, read out instead of the greeting.
+        choosing = true;
+        agent.greetingKey = 'choose_modes';
+        agent.expect = 'modes';
+        dispatch({ type: 'CHOOSING', on: true });
+      }
+      dispatch({ type: 'SUGGEST', phrases: choosing ? CHOOSE : FIRST });
       win?.addEventListener('offline', goneOffline);
       win?.addEventListener('online', backOnline);
       void extension.isInstalled().then((ok) => setExtension(ok ? 'connected' : 'missing'));
@@ -393,12 +451,18 @@ export function connectVoice({ agent, ptt, earcons, extension, dispatch, onSetti
       ptt.cancel();
       dispatch({ type: 'STOP' });
     },
-    say(text) {
-      if (!text.trim()) return;
-      typed = true;
-      dispatch({ type: 'TEXT', text: text.trim() });
-      void agent.sendText(text);
+    finishChoosing(modes) {
+      if (!choosing) return;
+      // Sent like a spoken answer ("1 and 3", or "done"), so the backend confirms it in the user's language, in
+      // words written for that language; the reply's `choose_modes` closes the choice (see `understood`).
+      const numbers = MODE_OPTIONS.filter((o) => modes.includes(o.mode)).map((o) => o.n);
+      sayText(numbers.length ? numbers.join(' and ') : 'done');
     },
+    toggleListening() {
+      if (!handsfree) return;
+      void agent.setListening(!micOn);
+    },
+    say: sayText,
     apply(s) {
       chosen = s.language;
       applying = true;
@@ -408,6 +472,13 @@ export function connectVoice({ agent, ptt, earcons, extension, dispatch, onSetti
       agent.voice = s.voice;
       agent.language = s.language === 'auto' ? undefined : s.language;
       earcons.volume = s.earconVolume;
+      // Hands-free (easy control): the microphone listens by itself, no key to hold.
+      const hf = s.talkMode === 'handsfree';
+      if (hf !== handsfree) {
+        handsfree = hf;
+        dispatch({ type: 'MIC', on: hf ? micOn : undefined });
+        void agent.setListening(hf);
+      }
     },
     async destroy() {
       off.forEach((f) => f());
