@@ -129,6 +129,7 @@ async def understand(
     capabilities: str | None = Form(None, description="Comma-separated intent names from the extension's hello_ack"),
     tts: TtsMode = Form("first", description="first | all | none (see BACKEND.md §4)"),
     lang: str | None = Form(None, description="te | hi | en: the language the user chose; omit for automatic"),
+    expect: str | None = Form(None, description="modes: the user is choosing shopping modes (BACKEND.md §4)"),
 ):
     s = _session(session_id)
     s.tts = tts
@@ -141,7 +142,9 @@ async def understand(
         raise HTTPException(400, "send exactly one of audio or text")
     wav = await _read_upload(audio, "audio") if audio is not None else None
     caps = {c.strip() for c in capabilities.split(",") if c.strip()} if capabilities else None
-    return await agent.understand(s, audio=wav, text=text, capabilities=caps)
+    if expect not in (None, "", "modes"):
+        raise HTTPException(400, "expect must be modes, or left out")
+    return await agent.understand(s, audio=wav, text=text, capabilities=caps, expect=expect or None)
 
 
 @app.post("/api/respond", response_model=RespondResponse)

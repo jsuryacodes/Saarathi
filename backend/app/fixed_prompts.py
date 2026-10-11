@@ -9,6 +9,19 @@ TODO: have a native speaker proof-read the Telugu and Hindi.
 """
 
 FIXED_PROMPTS: dict[str, dict[str, str]] = {
+    # Played after Start instead of the greeting when the website shows the shopping-mode choice. The options are
+    # numbered the same on screen: 1 voice-first, 2 easy control / hands-free, 3 guide / easy to read.
+    "choose_modes": {
+        "te": "సారథికి స్వాగతం. మీరు ఎలా షాపింగ్ చేయాలనుకుంటున్నారు? ఒకటి కంటే ఎక్కువ ఎంచుకోవచ్చు. "
+              "వాయిస్ సహాయం కోసం, ఒకటి అని చెప్పండి. చేతులు వణికితే, సులభ నియంత్రణ మరియు హ్యాండ్స్ ఫ్రీ షాపింగ్ కోసం, "
+              "రెండు అని చెప్పండి. గైడ్ మరియు సులభంగా చదివే షాపింగ్ కోసం, మూడు అని చెప్పండి. లేదా, అన్నీ అని చెప్పండి.",
+        "hi": "सारथी में आपका स्वागत है। आप कैसे खरीदारी करना चाहेंगे? आप एक से ज़्यादा चुन सकते हैं। "
+              "आवाज़ से खरीदारी के लिए, एक कहिए। हाथ कांपते हों तो, आसान नियंत्रण और हैंड्स फ्री खरीदारी के लिए, दो कहिए। "
+              "मार्गदर्शन और आसानी से पढ़ने वाली खरीदारी के लिए, तीन कहिए। या, सभी कहिए।",
+        "en": "Welcome to Saarathi. How would you like to shop? You can choose more than one. "
+              "For voice-first support, say one. If your hands shake, for easy control and hands-free shopping, "
+              "say two. For a guide and easy-to-read shopping, say three. Or say all.",
+    },
     "greeting": {
         "te": "నమస్కారం, నేను సారథి. మీ షాపింగ్‌లో సహాయం చేస్తాను. మీరు ఏమి కొనాలనుకుంటున్నారో చెప్పండి.",
         "hi": "नमस्ते, मैं सारथी हूँ, खरीदारी में आपकी मदद के लिए। बताइए, आप क्या खरीदना चाहते हैं?",

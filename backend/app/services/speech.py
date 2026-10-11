@@ -141,6 +141,12 @@ async def speak(lang: str, sentences_en: list[str] | str, gender: str | None = N
         if early_tts is not None:
             early_tts.cancel()
         results = await _gather_limited((bhashini.tts(tl, t, gender) for _, t, tl in pieces[:todo]), s.tts_parallel)
+    _attach(out, pieces, todo, results)
+    return out
+
+
+def _attach(out: RespondResponse, pieces: list[tuple[str, str, str]], todo: int, results: list) -> None:
+    """Chunks in order: the first `todo` with their TTS result (or the failure), the rest pending."""
     for i, (text_en, text, tts_lang) in enumerate(pieces):
         chunk = Chunk(text_en=text_en, text=text, tts_lang=tts_lang, audio_pending=i >= todo)
         if i < todo:
@@ -155,4 +161,19 @@ async def speak(lang: str, sentences_en: list[str] | str, gender: str | None = N
                 chunk.audio_url, ms, model = res
                 out.log.append(LogEntry(stage=f"tts_{tts_lang}", ms=ms, detail=model))
         out.chunks.append(chunk)
+
+
+async def speak_native(lang: str, lines: list[tuple[str, str]], gender: str | None = None,
+                       tts: str = "first") -> RespondResponse:
+    """Lines already written in `lang` (fixed text, checked by people): [(english, text in lang), …]. No MT: for
+    short, important lines that MT gets wrong (it made "hands-free" "free of cost" in Hindi)."""
+    out = RespondResponse(lang=lang)
+    pieces: list[tuple[str, str, str]] = []
+    for n, (en, text) in enumerate(lines):
+        for c in _pieces(text_prep.normalize_for_speech(text), first=(n == 0 and tts == "first")):
+            pieces.append((en, c, lang))
+    todo = len(pieces) if tts == "all" else (1 if tts == "first" and pieces else 0)
+    results = await _gather_limited((bhashini.tts(lang, t, gender) for _, t, _ in pieces[:todo]),
+                                    get_settings().tts_parallel)
+    _attach(out, pieces, todo, results)
     return out

@@ -43,7 +43,8 @@ Return ONLY this JSON object:
     "asin": string or null,
     "quantity": integer 1..5 or null,
     "target_lang": "te" | "hi" | "en" | null,
-    "speed": number 0.75..1.3 or "faster" | "slower" | "normal" or null
+    "speed": number 0.75..1.3 or "faster" | "slower" | "normal" or null,
+    "modes": list of "voice" | "motor" | "guided" (choose_modes only) or null
   }},
   "clarify_question_en": "a short question to ask the user, or a short reply for help" or null
 }}
@@ -62,6 +63,10 @@ Intents:
 - set_speed: speak faster / slower / normal.  explain_simpler: explain in simpler words.
 - change_language: the user wants another language (set target_lang if they named one).
 - clarify: the request is unclear, unrelated, or nonsense. Put a short question in clarify_question_en.
+- choose_modes: ONLY when the input starts with "EXPECTING: the user is choosing shopping modes". The options are
+  1 "voice" (voice-first support, for blind users), 2 "motor" (easy control and hands-free, for shaky hands or
+  tremors), 3 "guided" (a guide and easy-to-read shopping, for older adults). Put every option they want in
+  slots.modes, e.g. "my eyes are weak and I am old" -> ["voice", "guided"]. A product request is NOT choose_modes.
 
 Rules:
 - If PENDING_QUESTION is set and the user says yes or no in any language, the intent is confirm or deny.

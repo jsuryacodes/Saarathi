@@ -50,7 +50,7 @@ def test_bad_input_is_400():
 
 def test_prompts_have_every_key_in_three_languages():
     p = client.get("/api/prompts").json()
-    assert len(p) == 20 and all(set(v) == {"te", "hi", "en"} and all(v.values()) for v in p.values())
+    assert len(p) == 21 and "choose_modes" in p and all(set(v) == {"te", "hi", "en"} and all(v.values()) for v in p.values())
     # The extension's stages each have a line (progress narration in the user's language).
     assert {k for k in p if k.startswith("progress_")} >= {"progress_searching", "progress_still_working"}
 

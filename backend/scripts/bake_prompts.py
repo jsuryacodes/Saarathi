@@ -1,6 +1,7 @@
 """Pre-record the fixed prompts (20 keys × te/hi/en) to WAV so the greeting and error lines play instantly and offline.
 
     python -m scripts.bake_prompts            # writes backend/baked_audio/<lang>/<key>.wav
+    python -m scripts.bake_prompts choose_modes greeting   # only these prompts
     served to the web app at GET /audio/<lang>/<key>.wav
 
 Lines longer than the TTS limit are synthesised in chunks and joined into one WAV. Every WAV is checked with ASR
@@ -80,9 +81,14 @@ async def bake_one(lang: str, key: str, text: str) -> None:
     print(f"OK   {lang}/{key}.wav")
 
 
-async def main() -> int:
+async def main(keys: list[str]) -> int:
+    unknown = set(keys) - set(FIXED_PROMPTS)
+    if unknown:
+        print(f"unknown prompt keys: {', '.join(sorted(unknown))}")
+        return 2
+    prompts = {k: v for k, v in FIXED_PROMPTS.items() if not keys or k in keys}
     failed = 0
-    for key, by_lang in FIXED_PROMPTS.items():
+    for key, by_lang in prompts.items():
         for lang in LANGS:
             try:
                 await bake_one(lang, key, by_lang[lang])
@@ -90,10 +96,10 @@ async def main() -> int:
                 failed += 1
                 print(f"FAIL {lang}/{key}: {e}")
     await http.close()
-    total = len(FIXED_PROMPTS) * len(LANGS)
+    total = len(prompts) * len(LANGS)
     print(f"\n{total - failed}/{total} prompts baked into {OUT}")
     return 1 if failed else 0
 
 
 if __name__ == "__main__":
-    sys.exit(asyncio.run(main()))
+    sys.exit(asyncio.run(main(sys.argv[1:])))
