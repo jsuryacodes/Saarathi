@@ -374,3 +374,63 @@ export function trackFor({
   const at = track.findIndex((s) => s.stages.includes(stage));
   return track.map((s, i) => ({ label: s.label, status: i < at ? 'done' : i === at ? 'now' : 'next' }));
 }
+
+/**
+ * The talk key's words in Telugu and Hindi (decision 2 after W1), keyed by the English. Written for this page and
+ * still to be checked by a native speaker; the Hindi avoids gendered first-person verbs, like the backend's lines.
+ */
+const WORDS: Record<string, { te: string; hi: string }> = {
+  'Saying hello': { te: 'నమస్కారం చెబుతున్నాను', hi: 'नमस्ते कहा जा रहा है' },
+  'Press any key to skip': { te: 'దాటవేయడానికి ఏదైనా కీ నొక్కండి', hi: 'छोड़ने के लिए कोई भी कुंजी दबाइए' },
+  'Hold Space to talk': { te: 'మాట్లాడటానికి స్పేస్ నొక్కి పట్టుకోండి', hi: 'बोलने के लिए स्पेस दबाकर रखिए' },
+  'or click once to start, again to send': {
+    te: 'లేదా ఒకసారి నొక్కి మొదలుపెట్టండి, మళ్ళీ నొక్కి పంపండి',
+    hi: 'या एक बार दबाकर शुरू कीजिए, फिर दबाकर भेजिए',
+  },
+  'Listening…': { te: 'వింటున్నాను…', hi: 'सुना जा रहा है…' },
+  'Let go of Space to send': { te: 'పంపడానికి స్పేస్ వదలండి', hi: 'भेजने के लिए स्पेस छोड़िए' },
+  'Thinking…': { te: 'ఆలోచిస్తున్నాను…', hi: 'सोचा जा रहा है…' },
+  'Working out what you asked': { te: 'మీరు అడిగింది అర్థం చేసుకుంటున్నాను', hi: 'आपकी बात समझी जा रही है' },
+  Speaking: { te: 'మాట్లాడుతున్నాను', hi: 'बोला जा रहा है' },
+  'Space or Esc stops': { te: 'ఆపడానికి స్పేస్ లేదా Esc', hi: 'रोकने के लिए स्पेस या Esc' },
+  'Hold Space to answer': {
+    te: 'జవాబుకు స్పేస్ నొక్కి పట్టుకోండి',
+    hi: 'जवाब देने के लिए स्पेस दबाकर रखिए',
+  },
+  'Say yes or no': { te: 'అవును లేదా వద్దు అని చెప్పండి', hi: 'हाँ या ना कहिए' },
+  'Saarathi carries on after you finish': {
+    te: 'మీరు పూర్తి చేశాక సారథి కొనసాగిస్తుంది',
+    hi: 'आपके पूरा करने के बाद सारथी आगे बढ़ेगा',
+  },
+  'Or press Space to try again': {
+    te: 'లేదా మళ్ళీ ప్రయత్నించడానికి స్పేస్ నొక్కండి',
+    hi: 'या फिर कोशिश के लिए स्पेस दबाइए',
+  },
+  'Saarathi will try again when you do': {
+    te: 'మీరు అడిగినప్పుడు సారథి మళ్ళీ ప్రయత్నిస్తుంది',
+    hi: 'आपके कहने पर सारथी फिर कोशिश करेगा',
+  },
+  'Listening for your voice': { te: 'మీ మాట కోసం వింటున్నాను', hi: 'आपकी आवाज़ सुनी जा रही है' },
+  'Just talk': { te: 'మాట్లాడండి చాలు', hi: 'बस बोलिए' },
+  'Just talk, or press any key to skip': {
+    te: 'మాట్లాడండి, లేదా దాటవేయడానికి ఏదైనా కీ నొక్కండి',
+    hi: 'बस बोलिए, या छोड़ने के लिए कोई कुंजी दबाइए',
+  },
+  'Pause when you are done': { te: 'పూర్తయ్యాక ఆగండి', hi: 'बात पूरी होने पर रुकिए' },
+  'Talk, or press Space, to interrupt': {
+    te: 'ఆపడానికి మాట్లాడండి లేదా స్పేస్ నొక్కండి',
+    hi: 'रोकने के लिए बोलिए या स्पेस दबाइए',
+  },
+  'Or press Y or N': { te: 'లేదా Y లేదా N నొక్కండి', hi: 'या Y या N दबाइए' },
+  'Just talk to try again': { te: 'మళ్ళీ ప్రయత్నించడానికి మాట్లాడండి', hi: 'फिर कोशिश के लिए बस बोलिए' },
+  'Searching Amazon…': { te: 'అమెజాన్‌లో వెతుకుతున్నాను…', hi: 'अमेज़न पर खोज जारी है…' },
+  'Reading the product…': { te: 'ఉత్పత్తి వివరాలు చదువుతున్నాను…', hi: 'उत्पाद की जानकारी पढ़ी जा रही है…' },
+  'Adding to your cart…': { te: 'మీ కార్ట్‌లో చేరుస్తున్నాను…', hi: 'आपके कार्ट में जोड़ा जा रहा है…' },
+  'Reading your cart…': { te: 'మీ కార్ట్ చదువుతున్నాను…', hi: 'आपका कार्ट पढ़ा जा रहा है…' },
+  'Working on Amazon…': { te: 'అమెజాన్‌లో పని చేస్తున్నాను…', hi: 'अमेज़न पर काम जारी है…' },
+};
+/** One of the talk key's English words in the user's language, with the language it ended up in. */
+export function inLang(text: string, lang: Lang): { text: string; lang: Lang } {
+  const t = lang === 'en' ? undefined : WORDS[text]?.[lang];
+  return t ? { text: t, lang } : { text, lang: 'en' };
+}
