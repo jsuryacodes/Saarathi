@@ -128,6 +128,10 @@ export interface VoiceAgent {
    * Earcons still play.
    */
   quiet: boolean;
+  /** Which prompt the greeting loop plays: 'greeting' (default) or 'choose_modes' (the shopping-mode choice). */
+  greetingKey: FixedPromptKey;
+  /** Sent as `expect` to /api/understand: 'modes' while the user is choosing shopping modes. */
+  expect: 'modes' | undefined;
   /** The language the user chose (sent as `lang` to /api/understand); undefined = automatic. */
   language: Lang | undefined;
   readonly state: AgentState;
@@ -207,6 +211,8 @@ export function createVoiceAgent(opts: VoiceAgentOptions): VoiceAgent {
   let lastReply: Reply | undefined;
   let voice: 'female' | 'male' = 'female';
   let language: Lang | undefined;
+  let greetingKey: FixedPromptKey = 'greeting';
+  let expect: 'modes' | undefined;
   /** Chunks spoken so far: a turn that spoke something ends with the `done` earcon. */
   let spoken = 0;
   /** A question from Amazon that waits for the user (see the `question` event). */
@@ -424,6 +430,7 @@ export function createVoiceAgent(opts: VoiceAgentOptions): VoiceAgent {
       capabilities: extension.info?.capabilities,
       tts: ttsMode(),
       lang: language,
+      expect,
     };
     try {
       return await api.understand({ sessionId: await ensureSession(), ...req }, signal);
@@ -577,7 +584,7 @@ export function createVoiceAgent(opts: VoiceAgentOptions): VoiceAgent {
       for (const l of order) {
         if (signal.aborted) break;
         setState('speaking');
-        await playPrompt('greeting', l, signal);
+        await playPrompt(greetingKey, l, signal);
         if (signal.aborted) break;
         setState('listening');
         if (gap) await sleep(gap, signal);
@@ -648,6 +655,18 @@ export function createVoiceAgent(opts: VoiceAgentOptions): VoiceAgent {
     },
     set language(l) {
       language = l;
+    },
+    get greetingKey() {
+      return greetingKey;
+    },
+    set greetingKey(k) {
+      greetingKey = k;
+    },
+    get expect() {
+      return expect;
+    },
+    set expect(e) {
+      expect = e;
     },
     on(event, cb) {
       const set = listeners.get(event) ?? new Set();

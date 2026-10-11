@@ -24,12 +24,15 @@ Intent = Literal[
     "explain_simpler",
     "change_language",
     "clarify",
+    # The shopping modes picked at the start of a session (only when the client sends expect=modes).
+    "choose_modes",
 ]
 
 # "first": audio for chunk 1 only (default, fastest start); "all": every chunk; "none": text only.
 TtsMode = Literal["first", "all", "none"]
 
 FixedPromptKey = Literal[
+    "choose_modes",
     "greeting", "didnt_catch", "lang_confirm", "confirm_cart", "connection_slow", "dormant", "signin_needed"
 ]
 
@@ -53,6 +56,8 @@ class Slots(BaseModel):
     quantity: int | None = None
     target_lang: Lang | None = None
     speed: float | Literal["faster", "slower", "normal"] | None = None
+    # choose_modes: voice = voice-first, motor = easy control / hands-free, guided = guide + easy to read.
+    modes: list[Literal["voice", "motor", "guided"]] | None = None
 
 
 class Understanding(BaseModel):

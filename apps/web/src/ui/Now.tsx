@@ -10,6 +10,7 @@ import {
   type Phase,
 } from '../state/machine';
 import type { Actions } from '../voice/controller';
+import { steady } from './Access';
 
 /** Phases where the caption is the last thing said, shown dimmed until a new line arrives. */
 const PREVIOUS: Phase[] = ['idle', 'listening', 'understanding'];
@@ -26,7 +27,20 @@ const HANDOFF_DO: Record<Handoff['kind'], string> = {
 };
 
 /** The centre of the page: the words being spoken, any question or problem, and the talk key. */
-export function Now({ state, settings, act }: { state: AppState; settings: Settings; act: Actions }) {
+export function Now({
+  state,
+  settings,
+  act,
+  large,
+}: {
+  state: AppState;
+  settings: Settings;
+  act: Actions;
+  /** Large, tremor-safe controls (easy control or guided shopping). */
+  large?: boolean;
+}) {
+  /** A press: in large mode a second one within a moment is a tremor, and ignored. */
+  const press = (fn: () => void) => () => (large ? steady(fn) : fn());
   const { phase, caption: c, chunk } = state;
   const prev = c && c.who !== 'user' && PREVIOUS.includes(phase);
   // A long question can push Yes / No below the fold on a phone: bring them into view when it is asked.
@@ -89,10 +103,20 @@ export function Now({ state, settings, act }: { state: AppState; settings: Setti
             </div>
           </dl>
           <div className="yn" ref={yesNo}>
-            <button className="key" type="button" aria-keyshortcuts="Y Alt+Y" onClick={() => act.say('yes')}>
+            <button
+              className="key"
+              type="button"
+              aria-keyshortcuts="Y Alt+Y"
+              onClick={press(() => act.say('yes'))}
+            >
               Yes, add it <kbd aria-hidden="true">Y</kbd>
             </button>
-            <button className="key" type="button" aria-keyshortcuts="N Alt+N" onClick={() => act.say('no')}>
+            <button
+              className="key"
+              type="button"
+              aria-keyshortcuts="N Alt+N"
+              onClick={press(() => act.say('no'))}
+            >
               No <kbd aria-hidden="true">N</kbd>
             </button>
           </div>
@@ -135,6 +159,7 @@ export function Now({ state, settings, act }: { state: AppState; settings: Setti
           subLang={working ? working.lang : 'en'}
           word={phase === 'working' ? workingWord(state.progress?.command) : spec.key}
           handsfree={state.handsfree}
+          large={large}
           act={act}
         />
         <div className="meter" aria-hidden="true">
@@ -173,6 +198,7 @@ function TalkKey(props: {
   subLang: Lang;
   handsfree: boolean;
   act: Actions;
+  large?: boolean;
 }) {
   const { phase, act } = props;
   const spaceUp = useRef(false);
@@ -207,8 +233,10 @@ function TalkKey(props: {
       }}
       onClick={() => {
         if (spaceUp.current) return;
-        if (listening) act.talkUp();
-        else act.talkDown();
+        const go = () => (listening ? act.talkUp() : act.talkDown());
+        // Large mode: tap to start, tap to send, and a tremor's quick second tap doesn't send an empty clip.
+        if (props.large) steady(go);
+        else go();
       }}
     >
       <span className="talk-state">{props.word}</span>

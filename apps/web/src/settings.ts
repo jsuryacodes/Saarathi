@@ -2,6 +2,7 @@
  * User settings (brief §7), saved per browser. Storage can be missing, full, blocked or hand-edited, so every read
  * and write is guarded and every field is checked: a bad value falls back to its default, never breaks the page.
  */
+import { NO_MODES, type Modes } from './modes';
 import type { Lang } from './state/machine';
 
 export interface Settings {
@@ -21,6 +22,8 @@ export interface Settings {
   /** Earcon volume, 0–1. */
   earconVolume: number;
   language: 'auto' | Lang;
+  /** The shopping modes chosen at the start (modes.ts). Remembered, and offered again pre-ticked next time. */
+  modes: Modes;
 }
 
 export const DEFAULTS: Settings = {
@@ -35,6 +38,8 @@ export const DEFAULTS: Settings = {
   srReadsReplies: false,
   earconVolume: 0.6,
   language: 'auto',
+  // Nothing chosen yet: the first session starts as plain voice-first.
+  modes: { ...NO_MODES, voice: true },
 };
 
 export const SPEED = { min: 0.75, max: 1.5 } as const;
@@ -60,7 +65,14 @@ export function parseSettings(raw: unknown): Settings {
     srReadsReplies: bool(r.srReadsReplies, d.srReadsReplies),
     earconVolume: between(r.earconVolume, 0, 1, d.earconVolume),
     language: oneOf(r.language, ['auto', 'te', 'hi', 'en'] as const, d.language),
+    modes: parseModes(r.modes, d.modes),
   };
+}
+
+function parseModes(v: unknown, d: Modes): Modes {
+  if (!v || typeof v !== 'object') return { ...d };
+  const m = v as Record<string, unknown>;
+  return { voice: bool(m.voice, d.voice), motor: bool(m.motor, d.motor), guided: bool(m.guided, d.guided) };
 }
 
 export function loadSettings(

@@ -6,6 +6,7 @@ import {
   createPushToTalk,
   createVadListener,
   createVoiceAgent,
+  type ShoppingMode,
 } from '@saarathi/voice-client';
 import {
   lazy,
@@ -18,6 +19,7 @@ import {
   useState,
   type Ref,
 } from 'react';
+import { applyModes, largeControls, modesFrom, type Modes } from './modes';
 import { loadSettings, saveSettings, SPEED, speechRate, textScale, type Settings } from './settings';
 import {
   initialState,
@@ -29,6 +31,7 @@ import {
   type Phase,
 } from './state/machine';
 import { connectVoice, type Actions, type Voice } from './voice/controller';
+import { ModeChooser, QuickControls, ShoppingGuide } from './ui/Access';
 import { Now } from './ui/Now';
 import { BehindTheScenes, Conversation, Results, Shortcuts, Suggestions, TypedInput } from './ui/Sections';
 import { SettingsDialog } from './ui/SettingsDialog';
@@ -52,6 +55,7 @@ function createVoice(
   dispatch: (e: Event) => void,
   onSettings: (p: Partial<Settings>) => void,
   settings: Settings,
+  onModes: (m: ShoppingMode[]) => void,
 ): Voice {
   const earcons = createEarcons();
   const extension = getSaarathiClient({ app: 'web', appVersion: '0.1.0' });
@@ -80,6 +84,9 @@ function createVoice(
     onSettings,
     // Served by voiceAssets() in vite.config.ts.
     vad: (events) => createVadListener({ ...events, assetPath: '/vad/', onLevel }),
+    // Every session starts with the shopping-mode choice (modes.ts); a spoken choice comes back here.
+    chooseModes: true,
+    onModes,
   }));
 }
 
@@ -124,16 +131,22 @@ export function App() {
 
   const openSettings = useCallback(() => dialog.current?.showModal(), []);
   const patchSettings = useCallback((p: Partial<Settings>) => setSettings((s) => ({ ...s, ...p })), []);
+  /** A shopping-mode choice (ticked, or said: "one and three"); [] = keep what is ticked, and apply it. */
+  const setModes = useCallback((m: Modes) => setSettings((s) => applyModes(s, m)), []);
+  const saidModes = useCallback(
+    (list: ShoppingMode[]) => setSettings((s) => applyModes(s, list.length ? modesFrom(list) : s.modes)),
+    [],
+  );
   useEffect(() => {
     saveSettings(settings);
     voice.current?.apply(settings);
   }, [settings]);
 
   const start = useCallback(() => {
-    voice.current ??= createVoice(dispatch, patchSettings, settings);
+    voice.current ??= createVoice(dispatch, patchSettings, settings, saidModes);
     voice.current.apply(settings);
     void voice.current.start();
-  }, [settings, patchSettings]);
+  }, [settings, patchSettings, saidModes]);
 
   // Without a voice stack (the dev state switcher), the controls still move the screen through its states.
   const act = useMemo<Actions>(
@@ -142,6 +155,8 @@ export function App() {
       talkUp: () => (voice.current ? voice.current.talkUp() : dispatch({ type: 'TALK_UP' })),
       stop: () => (voice.current ? voice.current.stop() : dispatch({ type: 'STOP' })),
       say: (text) => (voice.current ? voice.current.say(text) : dispatch({ type: 'TEXT', text })),
+      finishChoosing: (m) =>
+        voice.current ? voice.current.finishChoosing(m) : dispatch({ type: 'CHOOSING', on: false }),
     }),
     [],
   );
@@ -198,6 +213,8 @@ export function App() {
 
   const started = phase !== 'start';
   const quiet = settings.srReadsReplies;
+  const large = largeControls(settings);
+  const guided = settings.modes.guided;
   // The status region says the state in a few words. When the screen reader reads replies, the announcer below says
   // Saarathi's lines, so the status region leaves those moments alone and reads Amazon's progress instead.
   const status = notice
@@ -209,7 +226,12 @@ export function App() {
         : { text: specFor(phase, handsfree).announce + (state.problem ? `: ${state.problem.title}` : '') };
 
   return (
-    <div className="app" data-state={state.phase}>
+    <div
+      className="app"
+      data-state={state.phase}
+      data-large={large || undefined}
+      data-guided={guided || undefined}
+    >
       <a className="skip" href={started ? '#talk' : '#start'}>
         {started ? 'Skip to the talk button' : 'Skip to Start'}
       </a>
@@ -217,9 +239,16 @@ export function App() {
       <main id="main">
         {started ? (
           <>
-            <Now state={state} settings={settings} act={act} />
-            <Suggestions phrases={state.suggestions.slice(0, settings.ageing ? 2 : 3)} act={act} />
-            {state.results && <Results results={state.results} />}
+            {state.choosing && <ModeChooser modes={settings.modes} onChange={setModes} act={act} />}
+            <Now state={state} settings={settings} act={act} large={large} />
+            {large && <QuickControls act={act} />}
+            <Suggestions
+              phrases={state.suggestions.slice(0, settings.ageing && !state.choosing ? 2 : 3)}
+              act={act}
+              large={large}
+            />
+            {guided && !state.choosing && <ShoppingGuide lastIntent={state.lastIntent} act={act} />}
+            {state.results && <Results results={state.results} plain={guided} act={act} />}
             {state.turns.length > 0 && (
               <Conversation turns={state.turns} showEnglish={settings.showEnglish} />
             )}
@@ -260,6 +289,7 @@ export function App() {
             openPanel={setPanelOpen}
             openHelp={setHelpOpen}
             openSettings={openSettings}
+            setModes={setModes}
           />
         </Suspense>
       )}
@@ -343,7 +373,10 @@ function Start({ onStart }: { onStart: () => void }) {
         <span lang="te">సారథిని ప్రారంభించండి</span>
         <span lang="hi">सारथी शुरू करें</span>
       </button>
-      <p className="hint">Saarathi will ask to use your microphone. Nothing is bought without your yes.</p>
+      <p className="hint">
+        Next, you choose how you want to shop: by voice, with easy hands-free control, or with a guide and
+        large text. Saarathi will ask to use your microphone. Nothing is bought without your yes.
+      </p>
     </section>
   );
 }

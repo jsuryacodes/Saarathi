@@ -161,7 +161,7 @@ This replaces the voice-client's current four earcons (`ready`, `heard`, `workin
 - Don't double-speak: Saarathi's voice is the reader. The log is `aria-live="off"`, and only the tiny status region speaks. The "Let my screen reader read replies" setting silences Saarathi and announces captions politely instead.
 - Colour is never the only signal: states are words, problems are words plus a rule, and the lamps are decorative.
 - `lang` on every Telugu and Hindi string, including the trilingual Start label and brand.
-- **Checked by `shots`:** 15 states × 2 themes × 3 widths, plus 200% and 400% zoom and Hindi samples: 123 axe-core runs, **0 violations**, no horizontal overflow, no console errors.
+- **Checked by `shots`:** 20 states (including the shopping-mode states `choosing`, `easy`, `guided`, `guided-compare`) × 2 themes × 3 widths, plus 200% and 400% zoom and Hindi samples: 164 axe-core runs, **0 violations**, no horizontal overflow, no console errors.
 
 ## Where each region's data comes from
 
@@ -187,6 +187,22 @@ This replaces the voice-client's current four earcons (`ready`, `heard`, `workin
 - **Don't** use the accent for anything but listening, including links, focus, success and errors.
 - **Don't** make Yes look more "primary" than No.
 - **Don't** set Indic text at Latin line-heights.
+
+## Shopping modes
+
+Every session starts by asking how the user wants to shop (`src/modes.ts`, `src/ui/Access.tsx`). It is read out (the backend's `choose_modes` prompt, te → hi → en) and shown as three large tick boxes, numbered like the spoken options, with the title in English, Telugu and Hindi and one plain line each. More than one can be ticked. The user says the numbers ("one and three", "ఒకటి మూడు", "एक और तीन", "all") or ticks and presses **Start shopping**; asking for a product straight away also starts, with what is ticked. The choice is remembered and offered pre-ticked next time, and stays adjustable in Settings.
+
+| Mode                                   | For               | What it changes on the page                                                                                                                                                                                                          |
+| -------------------------------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 1 Voice-first support                  | blind, low vision | the page as described above (default)                                                                                                                                                                                                |
+| 2 Easy control and hands-free shopping | hand tremors      | **hands-free**: the voice detector listens all the time, and the talk key only pauses and resumes it with one tap ("Listening: just talk"); **large mode** (below)                                                                   |
+| 3 Guide and easy-to-read shopping      | older adults      | text at 150%, speech at 0.85×, fewer and simpler options (backend `mode.ageing`), a spoken "Next step: …" after each answer; **large mode**; **Your steps to buy** (5 steps, the current one with a "Say: …" key); **summary cards** |
+
+**Large mode** (`data-large`, modes 2 and 3): keys at least 4rem tall (talk key 9rem, Yes / No 6rem) with wider gaps; "You can say" phrases become keys; a **Quick controls** row (Repeat, Slower, Faster, Stop, Help) does what the keyboard shortcuts do; a 4px focus ring. Every one of these presses is **steady**: a second press within 0.8 s is ignored, so a tremor's double tap doesn't add two things or send an empty clip.
+
+**Summary cards** (mode 3): every product at once as a card (price and saving, what buyers think in words: "Good. Most buyers are happy. 4.2 out of 5.", how many reviewed it, why it is here) with **Hear more** and **Add to cart** keys (Saarathi still asks before adding). A comparison becomes an **In short** card (lower price by how much, better rated) and one card per product, with the table kept below.
+
+**Deviations from the rest of this document, on purpose:** cards (bordered blocks, no shadows, no icons on top) and line icons next to words (never alone, `aria-hidden`) appear only in these modes, because large clear targets and recognisable symbols matter more there than the typeset look. No new colours; the accent still means only "listening".
 
 ## Decisions and open questions
 

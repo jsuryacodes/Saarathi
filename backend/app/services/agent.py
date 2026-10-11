@@ -33,7 +33,7 @@ from app.schemas import (
     Understanding,
     UnderstandResponse,
 )
-from app.services import analyze, lang as langs, numbers, speech
+from app.services import analyze, lang as langs, modes, numbers, speech
 from app.session import CONFIRM_WINDOW_S, PendingAction, Session
 
 LOCK_CONFIDENCE = 0.7
@@ -197,7 +197,7 @@ def _fixed(resp: UnderstandResponse, session: Session, key: str) -> UnderstandRe
 
 
 async def understand(session: Session, *, audio: bytes | None = None, text: str | None = None,
-                     capabilities: set[str] | None = None) -> UnderstandResponse:
+                     capabilities: set[str] | None = None, expect: str | None = None) -> UnderstandResponse:
     caps = capabilities or get_settings().capabilities
     resp = UnderstandResponse(session_id=session.id, lang=session.lang, lang_locked=session.lang_locked)
     log = resp.log
@@ -224,8 +224,17 @@ async def understand(session: Session, *, audio: bytes | None = None, text: str 
     if not any(t.strip() for t in transcripts.values()):
         return _fixed(resp, session, "didnt_catch")
 
+    # 1b. Choosing shopping modes at the start: "one and three", "ఒకటి మూడు", "एक और तीन" are read in code
+    # (instant, and it sets the session language). Anything else goes to the LLM as usual.
+    if expect == "modes":
+        choice = modes.parse(transcripts)
+        if choice:
+            return await _choose_modes(session, resp, choice)
+
     # 2. LLM #1 reads the transcripts (Telugu/Hindi directly: the sandbox has no te→en / hi→en MT).
     user = _context(session) + "\nTRANSCRIPTS:\n" + "\n".join(f'{k}: "{v}"' for k, v in transcripts.items())
+    if expect == "modes":
+        user = "EXPECTING: the user is choosing shopping modes (see choose_modes).\n" + user
     try:
         obj, ms = await llm.chat_json("llm_understand", prompts.UNDERSTAND_SYSTEM, user)
         log.append(LogEntry(stage="llm_understand", ms=ms, detail=get_settings().nvidia_model))
@@ -276,6 +285,14 @@ async def understand(session: Session, *, audio: bytes | None = None, text: str 
             return resp
     _sync(resp, session)
 
+    if u.intent == "choose_modes":
+        if expect != "modes":  # only meaningful while the client shows the choice
+            u.intent = "clarify"
+        else:
+            choice = modes.ModeChoice(modes=[m for m in modes.MODES if m in (u.slots.modes or [])], done=True,
+                                      lang=session.lang, heard=u.chosen_transcript)
+            return await _choose_modes(session, resp, choice, understanding=u)
+
     if u.intent == "clarify" and u.detected_lang == "unknown" and u.lang_confidence < 0.3:
         return _fixed(resp, session, "didnt_catch")
 
@@ -303,6 +320,30 @@ async def understand(session: Session, *, audio: bytes | None = None, text: str 
 
     # 6. Route.
     return await _route(u, session, resp, caps)
+
+
+async def _choose_modes(session: Session, resp: UnderstandResponse, choice: "modes.ModeChoice",
+                        understanding: Understanding | None = None) -> UnderstandResponse:
+    """Confirms the shopping modes the user picked, in their language. The client applies them (settings, layout,
+    hands-free); the backend only learns the language from it. Ageing replies come from `mode.ageing`."""
+    # The words heard set the language; a typed or clicked "1 and 3" says nothing about it, unless it is in
+    # Telugu or Hindi script.
+    if not session.lang_locked and choice.lang in LANGS and not (choice.typed and choice.lang == "en"):
+        resp.lang_changed = choice.lang != session.lang
+        session.lang, session.lang_locked = choice.lang, True
+    _sync(resp, session)
+    resp.understanding = understanding or Understanding(
+        detected_lang=choice.lang if choice.lang in LANGS else "unknown",
+        lang_confidence=0.9,
+        chosen_transcript=choice.heard,
+        normalized_query_en=choice.summary_en(),
+        intent="choose_modes",
+        slots=Slots(modes=choice.modes),
+    )
+    resp.understanding.slots.modes = choice.modes
+    resp.reply = await speech.speak_native(session.lang, modes.reply(choice, session.lang), tts=session.tts)
+    session.last_reply = resp.reply
+    return resp
 
 
 def _sync(resp: UnderstandResponse, session: Session) -> None:
@@ -431,6 +472,10 @@ async def respond(session: Session, req: RespondRequest) -> RespondResponse:
     else:
         sentences = [summary or "Done."]
 
+    if req.mode.ageing and not req.extension_error and req.intent in _NEXT_STEP:
+        # Guided shopping (older adults): every answer ends with the one thing to say next.
+        sentences = [*sentences, _NEXT_STEP[req.intent]]
+
     session.tts = req.tts
     r = await speech.speak(session.lang, sentences, req.gender, tts=req.tts)
     r.display = display
@@ -439,6 +484,20 @@ async def respond(session: Session, req: RespondRequest) -> RespondResponse:
     if not req.extension_error:
         session.last_respond = req.model_dump(exclude={"mode"})
     return r
+
+
+# Guided shopping: the next step after each kind of answer. Plain words, said after the answer, in the user's language.
+_PICK_ONE = "Next step: say the number of the product you like. For example, tell me about number one."
+_NEXT_STEP = {
+    "search": _PICK_ONE,
+    "similar": _PICK_ONE,
+    "product_details": "Next step: say, add it to my shopping cart. Or say, show me similar ones.",
+    "reviews": "Next step: say, add it to my shopping cart. Or say, show me similar ones.",
+    "compare": "Next step: say, add the first one to my shopping cart. Or, add the second one.",
+    "confirm": "Next step: it is in your shopping cart. Saarathi never pays. When you are ready, pay on Amazon "
+               "yourself, or ask someone you trust to help.",
+    "get_cart": "Next step: when you are ready, pay on Amazon yourself, or ask someone you trust to help.",
+}
 
 
 def _links(items: list[dict[str, Any]]) -> list[dict[str, str]]:

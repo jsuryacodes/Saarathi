@@ -5,6 +5,7 @@
  */
 import { useEffect, type Dispatch } from 'react';
 import type { Event, Lang } from '../state/machine';
+import { NO_MODES, type Modes } from '../modes';
 import { STATES, fixture, type DevState } from './fixtures';
 import './switcher.css';
 
@@ -17,17 +18,19 @@ export default function Switcher(props: {
   openPanel: (open: boolean) => void;
   openHelp: (open: boolean) => void;
   openSettings: () => void;
+  setModes: (m: Modes) => void;
 }) {
-  const { dispatch, openPanel, openHelp, openSettings } = props;
+  const { dispatch, openPanel, openHelp, openSettings, setModes } = props;
   useEffect(() => {
     if (!state) return; // no ?state: the real flow from Start
     const f = fixture(state, lang);
     dispatch({ type: 'DEV_SET', state: f.state });
+    setModes(f.modes ?? { ...NO_MODES, voice: true });
     if (f.panel) openPanel(true);
     if (f.help) openHelp(true);
     if (f.settings) openSettings();
     document.documentElement.dataset.dev = state; // the screenshot script waits for this
-  }, [dispatch, openPanel, openHelp, openSettings]);
+  }, [dispatch, openPanel, openHelp, openSettings, setModes]);
 
   if (q.has('shot')) return null;
   const link = (key: string, value: string, current: string) => {

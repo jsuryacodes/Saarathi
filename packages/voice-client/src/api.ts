@@ -7,6 +7,8 @@ export type Lang = 'te' | 'hi' | 'en';
 export type TtsMode = 'first' | 'all' | 'none';
 export type Gender = 'female' | 'male';
 export type FixedPromptKey =
+  /** The three shopping modes, read out after Start when the page shows the choice. */
+  | 'choose_modes'
   | 'greeting'
   | 'didnt_catch'
   | 'lang_confirm'
@@ -44,7 +46,12 @@ export type BackendIntent =
   | 'set_speed'
   | 'explain_simpler'
   | 'change_language'
-  | 'clarify';
+  | 'clarify'
+  /** The shopping modes the user picked (`slots.modes`), only while `expect: 'modes'` is sent. */
+  | 'choose_modes';
+
+/** Shopping modes: voice-first, easy control / hands-free (tremors), guide + easy to read (older adults). */
+export type ShoppingMode = 'voice' | 'motor' | 'guided';
 
 export interface LogEntry {
   stage: string;
@@ -160,6 +167,8 @@ export interface BackendApi {
       capabilities?: string[];
       tts?: TtsMode;
       lang?: Lang;
+      /** 'modes': the user is choosing shopping modes, so "one and three" is a choice, not a request. */
+      expect?: 'modes';
     },
     signal?: AbortSignal,
   ): Promise<UnderstandResponse>;
@@ -210,7 +219,7 @@ export function createBackendApi(baseUrl: string): BackendApi {
     baseUrl: base,
     createSession: () => call('/api/session', { method: 'POST' }),
     prompts: () => call('/api/prompts', { method: 'GET' }),
-    understand({ sessionId, audio, text, capabilities, tts, lang }, signal) {
+    understand({ sessionId, audio, text, capabilities, tts, lang, expect }, signal) {
       const fd = new FormData();
       fd.append('session_id', sessionId);
       if (audio) fd.append('audio', audio, 'speech.wav');
@@ -218,6 +227,7 @@ export function createBackendApi(baseUrl: string): BackendApi {
       if (capabilities?.length) fd.append('capabilities', capabilities.join(','));
       if (tts) fd.append('tts', tts);
       if (lang) fd.append('lang', lang);
+      if (expect) fd.append('expect', expect);
       return call('/api/understand', { method: 'POST', body: fd, signal });
     },
     respond: (req, signal) => call('/api/respond', json(req, signal)),

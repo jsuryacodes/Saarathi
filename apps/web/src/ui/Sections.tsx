@@ -1,11 +1,12 @@
 import { useState, type CSSProperties } from 'react';
 import type { PipelineTurn, Results as ResultsData, Turn } from '../state/machine';
 import type { Actions } from '../voice/controller';
+import { CompareCards, steady, SummaryCards } from './Access';
 
 const count = (n: number) => n.toLocaleString('en-IN');
 
 /** "You can say…": up to 3 phrases for this moment; clicking one sends it as a typed turn. */
-export function Suggestions({ phrases, act }: { phrases: string[]; act: Actions }) {
+export function Suggestions({ phrases, act, large }: { phrases: string[]; act: Actions; large?: boolean }) {
   if (!phrases.length) return null;
   return (
     <section className="say" aria-labelledby="h-say">
@@ -13,7 +14,11 @@ export function Suggestions({ phrases, act }: { phrases: string[]; act: Actions 
       <ul>
         {phrases.map((p) => (
           <li key={p}>
-            <button type="button" className="phrase" onClick={() => act.say(p)}>
+            <button
+              type="button"
+              className={large ? 'key big phrase-key' : 'phrase'}
+              onClick={() => (large ? steady(() => act.say(p)) : act.say(p))}
+            >
               “{p}”
             </button>
           </li>
@@ -23,13 +28,20 @@ export function Suggestions({ phrases, act }: { phrases: string[]; act: Actions 
   );
 }
 
-/** Search results as a numbered list (one h3 per product), or a comparison as a real table. */
-export function Results({ results }: { results: ResultsData }) {
+/**
+ * Search results as a numbered list (one h3 per product), or a comparison as a real table. `plain` (guided shopping)
+ * shows every product as a plain-language summary card with large keys, and a comparison as cards above its table.
+ */
+export function Results({ results, plain, act }: { results: ResultsData; plain?: boolean; act: Actions }) {
   return (
     <section className="results" aria-labelledby="h-results">
       <h2 id="h-results">{results.heading}</h2>
       {results.kind === 'bullets' ? (
-        <Bullets bullets={results.bullets} links={results.links} />
+        <div className={plain ? 'card plain-bullets' : undefined}>
+          <Bullets bullets={results.bullets} links={results.links} />
+        </div>
+      ) : results.kind === 'list' && plain ? (
+        <SummaryCards items={results.items} act={act} />
       ) : results.kind === 'list' ? (
         <ol className="items">
           {results.items.map((it) => (
@@ -50,39 +62,42 @@ export function Results({ results }: { results: ResultsData }) {
           ))}
         </ol>
       ) : (
-        <div className="table-wrap" role="region" aria-labelledby="cmp-cap" tabIndex={0}>
-          <table>
-            <caption id="cmp-cap">{results.table.caption}</caption>
-            <thead>
-              <tr>
-                {results.table.columns.map((c, i) =>
-                  i === 0 && !c ? (
-                    <td key={i} />
-                  ) : (
-                    <th key={i} scope="col">
-                      {c}
-                    </th>
-                  ),
-                )}
-              </tr>
-            </thead>
-            <tbody>
-              {results.table.rows.map((row, r) => (
-                <tr key={r}>
-                  {row.map((cell, i) =>
-                    i === 0 ? (
-                      <th key={i} scope="row">
-                        {cell}
-                      </th>
+        <div className="compare">
+          {plain && <CompareCards table={results.table} act={act} />}
+          <div className="table-wrap" role="region" aria-labelledby="cmp-cap" tabIndex={0}>
+            <table>
+              <caption id="cmp-cap">{results.table.caption}</caption>
+              <thead>
+                <tr>
+                  {results.table.columns.map((c, i) =>
+                    i === 0 && !c ? (
+                      <td key={i} />
                     ) : (
-                      <td key={i}>{cell}</td>
+                      <th key={i} scope="col">
+                        {c}
+                      </th>
                     ),
                   )}
                 </tr>
-              ))}
-            </tbody>
-          </table>
-          {results.table.summary_en && <p className="why">{results.table.summary_en}</p>}
+              </thead>
+              <tbody>
+                {results.table.rows.map((row, r) => (
+                  <tr key={r}>
+                    {row.map((cell, i) =>
+                      i === 0 ? (
+                        <th key={i} scope="row">
+                          {cell}
+                        </th>
+                      ) : (
+                        <td key={i}>{cell}</td>
+                      ),
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {!plain && results.table.summary_en && <p className="why">{results.table.summary_en}</p>}
+          </div>
         </div>
       )}
     </section>

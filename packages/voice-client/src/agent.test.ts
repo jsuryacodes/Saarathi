@@ -675,4 +675,40 @@ describe('voice agent turn loop', () => {
     await forced.start();
     await vi.waitFor(() => expect(played).toEqual(['hi']));
   });
+
+  it('opens with the shopping-mode choice and says it expects one, until told otherwise', async () => {
+    const api = fakeApi();
+    const player = fakePlayer();
+    const x = fakeExtension({});
+    const agent = createVoiceAgent({
+      api,
+      extension: x.ext,
+      player,
+      greetingCycles: 1,
+      greetingGapMs: 0,
+      dormant: false,
+    });
+    agent.greetingKey = 'choose_modes';
+    agent.expect = 'modes';
+    const greeting: boolean[] = [];
+    agent.on('greeting', (g) => greeting.push(g));
+    await agent.start();
+    await vi.waitFor(() => expect(greeting).toEqual([true, false]));
+    expect(player.played).toEqual([
+      'http://b/audio/te/choose_modes.wav',
+      'http://b/audio/hi/choose_modes.wav',
+      'http://b/audio/en/choose_modes.wav',
+    ]);
+    await agent.sendText('one and three');
+    expect(api.understand).toHaveBeenLastCalledWith(
+      expect.objectContaining({ expect: 'modes' }),
+      expect.anything(),
+    );
+    agent.expect = undefined;
+    await agent.sendText('phones');
+    expect(api.understand).toHaveBeenLastCalledWith(
+      expect.objectContaining({ expect: undefined }),
+      expect.anything(),
+    );
+  });
 });
